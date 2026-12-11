@@ -20,9 +20,11 @@ function getDoc(ai: 藍): { collection: any; doc: TrendDoc } {
  */
 export function countKeywords(ai: 藍, notes: { id: string; keywords: string[] }[]) {
 	const { collection, doc } = getDoc(ai);
+	const seen = new Set(doc.seenNoteIds);
 
 	for (const note of notes) {
-		if (doc.seenNoteIds.includes(note.id)) continue;
+		if (seen.has(note.id)) continue;
+		seen.add(note.id);
 		doc.seenNoteIds.push(note.id);
 
 		for (const keyword of new Set(note.keywords)) {
