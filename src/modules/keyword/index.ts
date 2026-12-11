@@ -229,17 +229,27 @@ export default class extends Module {
 		// チャートが無効だと数がリセットされず増え続けるので、そのときは数えない
 		if (config.chartEnabled !== false) countKeywords(this.ai, trendNotes);
 
-		// 学習したかどうかが投稿以外に分からないので、毎回の経過をログに残す
-		const uniqueKeywords = [...new Set(keywords.map(token => token[0]))];
-		const learned = new Set(this.learnedKeywords.find().map(doc => doc.keyword));
-		const newKeywords = uniqueKeywords.filter(keyword => !learned.has(keyword));
-
+		// 学習したかどうかが投稿以外に分からないので、毎回の経過をログに残す。
 		// すでに覚えている語を選ぶと、その回は何も起きないので、まだ覚えていない語の中から選ぶ
-		const newSet = new Set(newKeywords);
-		const candidates = keywords.filter(token => newSet.has(token[0]));
+		const learned = new Set(this.learnedKeywords.find().map(doc => doc.keyword));
+		const uniqueKeywords = new Set<string>();
+		const newKeywords = new Set<string>();
+		const newProper = new Set<string>();
+		const newCommon = new Set<string>();
+		const candidates: string[][] = [];
 
-		const kinds = (kind: string) => new Set(candidates.filter(token => kindOf(token) === kind).map(token => token[0])).size;
-		this.log(`Learn: ${interestedNotes.length} notes (${botNoteCount} bot notes skipped), ${uniqueKeywords.length} keywords (${newKeywords.length} not yet learned: ${kinds('proper')} proper, ${kinds('common')} common)`);
+		for (const token of keywords) {
+			const word = token[0];
+			uniqueKeywords.add(word);
+			if (learned.has(word)) continue;
+			newKeywords.add(word);
+			candidates.push(token);
+			const kind = kindOf(token);
+			if (kind === 'proper') newProper.add(word);
+			else if (kind === 'common') newCommon.add(word);
+		}
+
+		this.log(`Learn: ${interestedNotes.length} notes (${botNoteCount} bot notes skipped), ${uniqueKeywords.size} keywords (${newKeywords.size} not yet learned: ${newProper.size} proper, ${newCommon.size} common)`);
 
 		const keyword = pickCandidate(candidates, resolveProperRate(config.keywordProperRate));
 		if (keyword == null) return;
