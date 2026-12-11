@@ -18,3 +18,4 @@ docker-compose.override.yml
 scripts/
 docs/
 CLAUDE.md
+.agents/
