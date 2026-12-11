@@ -59,6 +59,7 @@ node --test 'test/*.test.mjs'
 | `utils-neutralize-mfm.test.mjs` | 利用者が書いた文字列を、MFM などにならないようにする(`src/utils/neutralize-mfm.ts`) | 記号の全角化、制御文字、ほかの文字は変えない |
 | `utils-is-master.test.mjs` | マスターの判定(`src/utils/is-master.ts`) | ローカルで同じユーザー名だけ、他のサーバの同名は除く、未設定なら誰もマスターではない |
 | `utils-inc-love-once-a-day.test.mjs` | 親愛度を1日1回だけ上げる(`src/utils/inc-love-once-a-day.ts`) | 同じ日は1回だけ、日付が変われば再び上げる、モジュールのほかのデータは残す |
+| `utils-notify-master.test.mjs` | マスターへのチャット通知(`src/utils/notify-master.ts`) | ユーザー名からIDを引いて送信、キャッシュ済みID指定時はAPI省略、未設定時は何もしない、失敗時は例外を投げずコールバックへ渡す |
 
 ## 書くときの注意
 
