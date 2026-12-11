@@ -34,12 +34,14 @@ export function isChatReplyExpired(at: number | undefined, now: number): boolean
 	return at != null && now - at > CHAT_REPLY_TTL;
 }
 
+const REPLY_WORDS: readonly string[] = [...YES_WORDS, ...NO_WORDS, ...REROLL_WORDS];
+
 /**
  * 提案への返事は、文の頭にあるとみなす。チャットでは「はい、おやすみ」は返事、「別の話だけど」は返事ではない。
  * 頭の句読点や空白は読み飛ばす
  */
 export function startsWithReplyWord(text: string): boolean {
-	return startsWithWord(text, [...YES_WORDS, ...NO_WORDS, ...REROLL_WORDS]);
+	return startsWithWord(text, REPLY_WORDS);
 }
 
 /** 文の頭が、words のどれかか。ひらがな・カタカナ、全角・半角、大文字・小文字は区別せず、頭の句読点や空白は読み飛ばす */
@@ -106,15 +108,18 @@ const AI_NAMES = ['藍', 'あい', 'アイ', 'ai'];
  */
 export type AdanaTargetWord = { name: string; base: string; honorific: boolean; mention: boolean; host: string | null };
 
+const ADANA_PATTERN = ADANA_WORDS.map(kanaInsensitive).join('|');
+// 「@bob さんのあだ名」のように、メンションと敬称のあいだに空白があるものは、ひとまとまりにする
+const ADANA_SPACED_RE = new RegExp(`(@[^\\s@、。!！?？「」『』]+(?:@[^\\s、。!！?？「」『』]+)?)\\s+(${HONORIFIC_WORDS})\\s*の(?:${ADANA_PATTERN})`);
+const ADANA_TARGET_RE = new RegExp(`([^\\s、。!！?？「」『』]+?)\\s*の(?:${ADANA_PATTERN})`);
+
 /**
  * 「〇〇のあだ名」の〇〇を取り出す。なければ null。
  * 誰のものかの分類は、parseAdanaTarget() で行う。
  */
 export function findAdanaTarget(text: string): AdanaTargetWord | null {
-	const adana = ADANA_WORDS.map(kanaInsensitive).join('|');
-	// 「@bob さんのあだ名」のように、メンションと敬称のあいだに空白があるものは、ひとまとまりにする
-	const spaced = text.match(new RegExp(`(@[^\\s@、。!！?？「」『』]+(?:@[^\\s、。!！?？「」『』]+)?)\\s+(${HONORIFIC_WORDS})\\s*の(?:${adana})`));
-	const match = spaced ?? text.match(new RegExp(`([^\\s、。!！?？「」『』]+?)\\s*の(?:${adana})`));
+	const spaced = text.match(ADANA_SPACED_RE);
+	const match = spaced ?? text.match(ADANA_TARGET_RE);
 	if (match == null) return null;
 
 	const mention = match[1].startsWith('@');
