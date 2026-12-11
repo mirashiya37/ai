@@ -104,7 +104,10 @@
 
 Gemini(Antigravity) と Claude を連携させて開発を進める。
 
-- **Gemini(Antigravity)**: 調査・設計・実装・単体テスト・動作確認・ドキュメント更新・コミット・push・デプロイ確認を担当する。
+- **Gemini(Antigravity)**: 役割に応じてモデル帯を使い分ける。
+  - **高推論(Pro / High)**: 新機能の設計・仕様整理、複雑な不具合の原因調査、`upstream/master` マージ時の競合解消。
+  - **主力(Neon / Medium)**: 日常のメイン実装(機能追加・不具合修正)、単体テストの作成・実行、Docker 動作確認、`docs/features.md` や `docs/config.md` の更新。
+  - **軽量・高速(Flash)**: コードベース内の簡単な調査、定型作業(`_v`・`docs/changelog.md` の更新、コミット・push、`gh` でのデプロイ確認、軽微な修正)。
 - **Claude**: 実装差分(`git diff` や直近コミット)のクロスレビュー、および藍のセリフ(`src/serifs.ts` など)の表現・口調調整を担当する。
 - **クロスレビュー**: コミットや push の前に、実装担当とは別モデルで `.agents/skills/cross-review/SKILL.md` の観点に沿ってレビューする。
 - **同時編集しない**: 同じファイルを両方で同時に編集せず、`git diff` やコミットを区切りにして引き継ぐ。大きな改修は作業ブランチを切って進める。
