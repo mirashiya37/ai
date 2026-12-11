@@ -1,7 +1,7 @@
 import { bindThis } from '@/decorators.js';
 import Module from '@/module.js';
 import serifs from '@/serifs.js';
-import { getLearnedKeywords, genItemWithKeyword } from '@/utils/gen-item-with-keyword.js';
+import { getLearnedKeywords, getLearnedAdjectives, genItemWithKeyword } from '@/utils/gen-item-with-keyword.js';
 import config from '@/config.js';
 import { pickNote } from './pick-note.js';
 
@@ -30,17 +30,18 @@ export default class extends Module {
 	@bindThis
 	private post() {
 		const keywords = getLearnedKeywords(this.ai);
+		const adjectives = getLearnedAdjectives(this.ai);
 		const keywordNotes = [
 			() => {
-				const item = genItemWithKeyword(keywords);
+				const item = genItemWithKeyword(keywords, Math.random, adjectives);
 				return serifs.noting.want(item);
 			},
 			() => {
-				const item = genItemWithKeyword(keywords);
+				const item = genItemWithKeyword(keywords, Math.random, adjectives);
 				return serifs.noting.see(item);
 			},
 			() => {
-				const item = genItemWithKeyword(keywords);
+				const item = genItemWithKeyword(keywords, Math.random, adjectives);
 				return serifs.noting.expire(item);
 			},
 		];

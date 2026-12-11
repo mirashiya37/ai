@@ -2,7 +2,7 @@ import { bindThis } from '@/decorators.js';
 import Message from '@/message.js';
 import Module from '@/module.js';
 import serifs from '@/serifs.js';
-import { getLearnedKeywords, genItemWithKeyword, KEYWORD_MAX_LENGTH } from '@/utils/gen-item-with-keyword.js';
+import { getLearnedKeywords, getLearnedAdjectives, genItemWithKeyword, KEYWORD_MAX_LENGTH } from '@/utils/gen-item-with-keyword.js';
 import config from '@/config.js';
 import { isMaster } from '@/utils/is-master.js';
 import type { Note } from '@/misskey/note.js';
@@ -66,6 +66,7 @@ export default class extends Module {
 		];
 
 		const keywords = getLearnedKeywords(this.ai);
+		const adjectives = getLearnedAdjectives(this.ai);
 
 		// 最近覚えた言葉が4つ以上あれば、ときどきそれだけで選択肢を作る
 		const recentKeywords = keywords.filter(keyword => keyword.length <= KEYWORD_MAX_LENGTH).slice(-20);
@@ -79,10 +80,10 @@ export default class extends Module {
 			// 重複しないよう、選んだ語句は候補から取り除く
 			recentKeywords.splice(Math.floor(Math.random() * recentKeywords.length), 1)[0]
 		) : [
-			genItemWithKeyword(keywords),
-			genItemWithKeyword(keywords),
-			genItemWithKeyword(keywords),
-			genItemWithKeyword(keywords),
+			genItemWithKeyword(keywords, Math.random, adjectives),
+			genItemWithKeyword(keywords, Math.random, adjectives),
+			genItemWithKeyword(keywords, Math.random, adjectives),
+			genItemWithKeyword(keywords, Math.random, adjectives),
 		];
 
 		const note = await this.ai.post({

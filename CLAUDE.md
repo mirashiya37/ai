@@ -78,6 +78,7 @@
 - 覚える語は、まず固有名詞と普通名詞のどちらから選ぶかを、`config.json` の `keywordProperRate`(既定 0.6=固有名詞 60%)で決める(`src/modules/keyword/pick-candidate.ts`)。
   割合を変えるときはこの値を変える。普通名詞の条件(token-filter.ts)を緩めても、割合は変わらないが、普通名詞の候補が増える。
 - 不適切語句の自動除外は、いまは入れていない(方針として見送り)。気づいたものはマスターが `/forget 語句` で消す。
+  ただし形容詞は、悪口があだ名などに付くのを防ぐため、`token-filter.ts` の一覧(`EXCLUDED_ADJECTIVES`)で除外する。
   「今日よく見かけた言葉」に毎日出る一般的な語句(日本など)も、同じく `/forget` で除外する運用にしている。
   自動で除くなら `getLearnedKeywords` に条件を足す。
 - 外部コマンド(Sudachi など)で大量のテキストを解析するときは、`keyword/mecab.ts` の `cmd()` を使わない。出力が大きい(約16KB以上)と、

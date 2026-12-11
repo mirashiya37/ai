@@ -41,6 +41,7 @@ node --test 'test/*.test.mjs'
 | `keyword-strip-mfm.test.mjs` | 学習: MFM の取り除き(`strip-mfm.ts`) | 関数・装飾・リンク・URL・メンション・ハッシュタグ・引用・コード・絵文字・`<plain>` の扱い、閉じていない MFM、長い本文 |
 | `keyword-note-filter.test.mjs` | 学習: Bot の投稿の除外(`note-filter.ts`) | Bot の投稿は除く、Bot でない・情報が無い投稿は除かない |
 | `keyword-learn-interval.test.mjs` | 学習: 間隔(`learn-interval.ts`)と予約 | 15〜45分の一様で平均30分、乱数の端の値、学習が失敗しても予約が続く(要 config.json) |
+| `keyword-forget-adjective.test.mjs` | 学習: 覚えない形容詞の忘却(`keyword` モジュール) | 覚えない形容詞の一覧に当てはまる語が、日付が変わったときの忘却で消える(要 config.json) |
 | `noting-pick-note.test.mjs` | 独り言(`pick-note.ts`、`noting` モジュール) | 語句を使うテンプレートが30%、均等に選ばれる、1日に平均21.6件(要 config.json) |
 | `reminder-notify.test.mjs` | リマインダーの催促(`reminder` モジュール) | 放っておかれた回数に応じた言い方、2ヶ月を過ぎたら 10% で忘れる、消すときに登録したキーで待ち受けを解除する、日時を指定したものは1回だけ知らせて消す(要 config.json) |
 | `reminder-register.test.mjs` | リマインダーの登録(`reminder` モジュール) | 内容に空白・改行があっても最初の語が消えない、大文字小文字を残す、内容も引用もなければ断る、日時を指定した登録(タイマー・返事・断る範囲・日時と読まない言葉・一覧)(要 config.json) |
@@ -60,6 +61,7 @@ node --test 'test/*.test.mjs'
 | `utils-is-master.test.mjs` | マスターの判定(`src/utils/is-master.ts`) | ローカルで同じユーザー名だけ、他のサーバの同名は除く、未設定なら誰もマスターではない |
 | `utils-inc-love-once-a-day.test.mjs` | 親愛度を1日1回だけ上げる(`src/utils/inc-love-once-a-day.ts`) | 同じ日は1回だけ、日付が変われば再び上げる、モジュールのほかのデータは残す |
 | `utils-notify-master.test.mjs` | マスターへのチャット通知(`src/utils/notify-master.ts`) | ユーザー名からIDを引いて送信、キャッシュ済みID指定時はAPI省略、未設定時は何もしない、失敗時は例外を投げずコールバックへ渡す |
+| `utils-gen-item-with-keyword.test.mjs` | 学習した語句を混ぜたアイテム生成(`src/utils/gen-item-with-keyword.ts`) | 学習した形容詞＋名詞・形容詞＋既存アイテム・既存接頭辞＋名詞・修飾語なし、長さ上限、同日再現性、`learnedBefore` フィルタ |
 
 ## 書くときの注意
 

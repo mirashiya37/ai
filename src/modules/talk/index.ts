@@ -2,7 +2,7 @@ import { bindThis } from '@/decorators.js';
 import { HandlerResult } from '@/ai.js';
 import Module from '@/module.js';
 import Message from '@/message.js';
-import { getLearnedKeywords, genItemWithKeyword } from '@/utils/gen-item-with-keyword.js';
+import { getLearnedKeywords, getLearnedAdjectives, genItemWithKeyword } from '@/utils/gen-item-with-keyword.js';
 import serifs, { getSerif } from '@/serifs.js';
 import getDate from '@/utils/get-date.js';
 import { byLove } from './by-love.js';
@@ -464,7 +464,8 @@ export default class extends Module {
 	 */
 	private thinkNickname(msg: Message, exclude: readonly string[] = []): string | null {
 		const keywords = getLearnedKeywords(this.ai);
-		const item = pickNickname(() => genItemWithKeyword(keywords), exclude);
+		const adjectives = getLearnedAdjectives(this.ai);
+		const item = pickNickname(() => genItemWithKeyword(keywords, Math.random, adjectives), exclude);
 		if (item == null) replyWithMention(msg, serifs.core.adana('', msg.friend.name));
 		return item;
 	}
