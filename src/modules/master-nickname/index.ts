@@ -7,6 +7,7 @@ import serifs from '@/serifs.js';
 import config from '@/config.js';
 import Friend from '@/friend.js';
 import { isMaster } from '@/utils/is-master.js';
+import { notifyMaster } from '@/utils/notify-master.js';
 import { replyWithMention } from '@/utils/reply-with-mention.js';
 import { resolveMasterNicknameSettings, masterLabel, masterNames, MasterNicknameOverrides, MasterNicknameSettings } from '@/modules/talk/master-nickname.js';
 import { YES_WORDS, NO_WORDS, startsWithWord } from '@/modules/talk/nickname.js';
@@ -169,11 +170,15 @@ export default class extends Module {
 
 	/** マスターにチャットで知らせる。失敗したらログに残すだけ */
 	private async tellMaster(text: string) {
-		try {
-			await this.ai.sendMessage(await this.masterUserId(), { text });
-		} catch (err) {
-			this.log(`Failed to tell the master: ${err}`);
-		}
+		let errored = false;
+		const sent = await notifyMaster(this.ai, config.master, text, {
+			userId: this.rename().userId,
+			onError: err => {
+				errored = true;
+				this.log(`Failed to tell the master: ${err}`);
+			},
+		});
+		if (!sent && !errored) this.log('Failed to tell the master: master is not configured');
 	}
 
 	//#endregion

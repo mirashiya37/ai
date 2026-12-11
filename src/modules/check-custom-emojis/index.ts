@@ -4,6 +4,8 @@ import Module from '@/module.js';
 import serifs from '@/serifs.js';
 import config from '@/config.js';
 import Message from '@/message.js';
+import { sleep } from '@/utils/sleep.js';
+import { notifyMaster } from '@/utils/notify-master.js';
 import { MAX_CW_LENGTH, MAX_NOTE_LENGTH, resolveChunkSize, splitEmojis } from './chunk.js';
 
 // 新着の取得: 1回の件数と、繰り返す回数の上限
@@ -233,17 +235,13 @@ export default class extends Module {
 	/** マスターにチャットで知らせる。マスターがいない・送れないときは、ログに残すだけ */
 	@bindThis
 	private async tellMaster(text: string) {
-		if (!config.master) return;
-		try {
-			const master: any = await this.ai.api('users/show', { username: config.master });
-			await this.ai.sendMessage(master.id, { text });
-		} catch (err) {
-			this.log(`Failed to tell the master: ${err}`);
-		}
+		await notifyMaster(this.ai, config.master, text, {
+			onError: err => this.log(`Failed to tell the master: ${err}`),
+		});
 	}
 
 	@bindThis
-	private async sleep(ms: number) {
-		return new Promise((res) => setTimeout(res, ms));
+	private sleep(ms: number) {
+		return sleep(ms);
 	}
 }

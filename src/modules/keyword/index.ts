@@ -12,6 +12,7 @@ import { stripMfm } from './strip-mfm.js';
 import { isBotNote } from './note-filter.js';
 import getDate from '@/utils/get-date.js';
 import { isMaster } from '@/utils/is-master.js';
+import { notifyMaster } from '@/utils/notify-master.js';
 import { countKeywords } from '@/utils/keyword-trend.js';
 
 /** 覚えてから忘れ始めるまでの日数 */
@@ -172,18 +173,19 @@ export default class extends Module {
 		if (!config.master) return;
 
 		try {
-			const user: any = await this.ai.api('users/show', { username: config.master });
 			const learned = this.learnedKeywords.find({ learnedAt: { $gte: Date.now() - 1000 * 60 * 60 * 24 } });
 			const learnedCount = learned.length;
 			const properCount = learned.filter(doc => doc.kind === 'proper').length;
 			const commonCount = learned.filter(doc => doc.kind === 'common').length;
 
-			await this.ai.sendMessage(user.id, {
-				text: [
-					'語句の学習のレポートです',
-					`覚えた: ${learnedCount}個${properCount + commonCount > 0 ? `(固有名詞 ${properCount} / 普通名詞 ${commonCount})` : ''} / 忘れた: ${forgottenCount}個 / いま覚えている: ${this.learnedKeywords.count()}個`,
-					`形態素解析: ${morphAnalyzerName}`,
-				].join('\n'),
+			const text = [
+				'語句の学習のレポートです',
+				`覚えた: ${learnedCount}個${properCount + commonCount > 0 ? `(固有名詞 ${properCount} / 普通名詞 ${commonCount})` : ''} / 忘れた: ${forgottenCount}個 / いま覚えている: ${this.learnedKeywords.count()}個`,
+				`形態素解析: ${morphAnalyzerName}`,
+			].join('\n');
+
+			await notifyMaster(this.ai, config.master, text, {
+				onError: e => this.log(`Failed to send report: ${e}`),
 			});
 		} catch (e) {
 			this.log(`Failed to send report: ${e}`);

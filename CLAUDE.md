@@ -60,7 +60,7 @@
 - upstream のコードの不具合は、直すかを確認したうえで、`fix` のコミットで直してよい(独自の修正として扱い、`_v` を上げる)。
   不具合ではない upstream のコードは、同じ処理があっても共通にしない(upstream の挨拶・リバーシなどの「1日1回」の処理など)。
 - 独自の処理で同じことを書くときは、すでにある共通の関数を使う。
-  - `src/utils/`: `choose-pool.ts`(割合でどちらの候補から選ぶか)、`is-master.ts`(マスターの判定)、`inc-love-once-a-day.ts`(親愛度を1日1回上げる)
+  - `src/utils/`: `choose-pool.ts`(割合でどちらの候補から選ぶか)、`is-master.ts`(マスターの判定)、`inc-love-once-a-day.ts`(親愛度を1日1回上げる)、`notify-master.ts`(マスターにチャットで通知する)
   - `src/utils/neutralize-mfm.ts`: 利用者が書いた文字列を藍の投稿に入れるときは、これを通す(メンション・MFM・リンクにならないようにする)
   - `src/modules/talk/`: `by-love.ts`(親愛度でセリフを選ぶ。境目の既定は 5 / -3)、`nickname.ts`(あだ名を考える・呼び名にできるか・誰のあだ名か)
   - `src/modules/keyword/`: `morph.ts`(形態素解析の切り替え)、`token-filter.ts`(覚える語の判定と分類)
