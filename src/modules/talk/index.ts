@@ -463,7 +463,8 @@ export default class extends Module {
 	 * @param exclude すでに出したあだ名(引き直しのとき)
 	 */
 	private thinkNickname(msg: Message, exclude: readonly string[] = []): string | null {
-		const item = pickNickname(() => genItemWithKeyword(getLearnedKeywords(this.ai)), exclude);
+		const keywords = getLearnedKeywords(this.ai);
+		const item = pickNickname(() => genItemWithKeyword(keywords), exclude);
 		if (item == null) replyWithMention(msg, serifs.core.adana('', msg.friend.name));
 		return item;
 	}
