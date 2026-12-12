@@ -3,6 +3,12 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk6.5.0
+
+機能追加
+
+- チャートの定期投稿を 23時台に戻し(upstream と同じ時刻)、日曜の週次ランキング・月末日の月次ランキングも独立ノートではなくチャートのノートへまとめて添付する形(最大4枚)に統一した([features.md](features.md))。
+
 ## 2.0.1-mk6.4.0
 
 機能追加
