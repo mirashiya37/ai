@@ -2,7 +2,7 @@ import type 藍 from '@/ai.js';
 import { genItem, itemPrefixes, items } from '@/vocabulary.js';
 
 /** 学習した名詞を使う確率 */
-const KEYWORD_RATE = 0.3;
+const KEYWORD_RATE = 0.6;
 
 /** 修飾語に学習した形容詞を使う確率 */
 const ADJECTIVE_RATE = 0.3;

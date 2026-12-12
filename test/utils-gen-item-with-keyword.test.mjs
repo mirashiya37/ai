@@ -10,9 +10,9 @@ const seqRng = values => {
 	return () => values[i++] ?? 0.5;
 };
 
-// 変更前の genItemWithKeyword(形容詞が空のときに完全一致することを検証するための基準実装)
+// 形容詞が空のときの基準実装(乱数消費順を変えずに完全一致することを検証する)
 function legacyGenItemWithKeyword(keywords, rng = Math.random) {
-	const useKeyword = rng() < 0.3;
+	const useKeyword = rng() < 0.6;
 	const pick = rng();
 
 	keywords = keywords.filter(keyword => keyword.length <= KEYWORD_MAX_LENGTH);
@@ -47,8 +47,8 @@ test('学習した形容詞と学習した名詞を組み合わせて生成で�
 });
 
 test('学習した形容詞と既存アイテムを組み合わせて生成できる', () => {
-	// useKeyword=0.5(false), pick=0, genItem(rng)でprefixなし(0.0)+item(0)+andなし(0.5), useAdjective=0.1(<0.3), pickAdj=0, body=items[0]
-	const result = genItemWithKeyword(['スカイツリー'], seqRng([0.5, 0, 0.0, 0, 0.5, 0.1, 0, 0]), ['かわいい']);
+	// useKeyword=0.7(false), pick=0, genItem(rng)でprefixなし(0.0)+item(0)+andなし(0.5), useAdjective=0.1(<0.3), pickAdj=0, body=items[0]
+	const result = genItemWithKeyword(['スカイツリー'], seqRng([0.7, 0, 0.0, 0, 0.5, 0.1, 0, 0]), ['かわいい']);
 	assert.equal(result, 'かわいい' + items[0]);
 });
 
