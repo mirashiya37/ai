@@ -69,11 +69,11 @@ test('毎週日曜23時台に週次ランキングを独立投稿し、同日2�
 	await mod.postPeriodicTrends(sunday);
 
 	assert.equal(posts.length, 1);
-	assert.equal(posts[0].text, '今週タイムラインでよく見かけた言葉をまとめてみました！');
+	assert.equal(posts[0].text, '今週MiyaraKeyでよく見かけた言葉をまとめてみました！');
 	assert.deepEqual(posts[0].fileIds, ['file-1']);
 	assert.equal(uploaded[0].filename, 'trend-ranking-weekly.png');
 	assert.equal(apiCalls[0].endpoint, 'drive/files/update');
-	assert.equal(apiCalls[0].params.comment, '今週よく見かけた言葉: 1. YouTube(3件) / 2. 東京(2件)');
+	assert.equal(apiCalls[0].params.comment, '今週MiyaraKeyでよく見かけた言葉: 1. YouTube(3件) / 2. 東京(2件)');
 
 	// 同じ日曜23時台にもう一度呼ばれても投稿しない
 	countKeywords(ai, [
@@ -96,11 +96,11 @@ test('日曜かつ月末日23時台は週次・月次の両方を別ノートで
 	await mod.postPeriodicTrends(sundayMonthEnd);
 
 	assert.equal(posts.length, 2);
-	assert.equal(posts[0].text, '今週タイムラインでよく見かけた言葉をまとめてみました！');
+	assert.equal(posts[0].text, '今週MiyaraKeyでよく見かけた言葉をまとめてみました！');
 	assert.equal(uploaded[0].filename, 'trend-ranking-weekly.png');
-	assert.equal(posts[1].text, '5月にタイムラインでよく見かけた言葉をまとめてみました！');
+	assert.equal(posts[1].text, '5月にMiyaraKeyでよく見かけた言葉をまとめてみました！');
 	assert.equal(uploaded[1].filename, 'trend-ranking-monthly.png');
-	assert.equal(apiCalls[1].params.comment, '5月によく見かけた言葉: 1. Claude(2件) / 1. Misskey(2件)');
+	assert.equal(apiCalls[1].params.comment, '5月にMiyaraKeyでよく見かけた言葉: 1. Claude(2件) / 1. Misskey(2件)');
 });
 
 test('日曜でも月末でもない日や、該当語句0件のときは投稿しない', { skip: skipReason }, async () => {
@@ -132,5 +132,50 @@ test('画像アップロード失敗時はテキスト表記(上位5語・MFM無
 
 	assert.equal(posts.length, 1);
 	assert.equal(posts[0].fileIds, undefined);
-	assert.equal(posts[0].text, '4月によく見かけた言葉は「＠user」「東京」でした！');
+	assert.equal(posts[0].text, '4月にMiyaraKeyでよく見かけた言葉は「＠user」「東京」でした！');
+});
+
+async function runDailyPost({ failUpload = false, keywords = [] } = {}) {
+	const env = await createChartEnv({ failUpload });
+	if (keywords.length > 0) env.countKeywords(env.ai, keywords);
+	// @bindThis のメソッドには直接代入せず Object.defineProperty で差し替える
+	Object.defineProperty(env.mod, 'genChart', {
+		value: async () => ({ id: 'chart-file' }),
+		configurable: true,
+	});
+	const origGetHours = Date.prototype.getHours;
+	Date.prototype.getHours = () => 22;
+	try {
+		await env.mod.post();
+	} finally {
+		Date.prototype.getHours = origGetHours;
+	}
+	return env;
+}
+
+test('日次チャート投稿: ランキング画像の有無と失敗で本文(post / postWithTrend)を切り替える', { skip: skipReason }, async () => {
+	const serifs = (await import('../built/serifs.js')).default;
+	const dailyKeywords = [
+		{ id: 'd1', keywords: ['東京', 'Misskey'] },
+		{ id: 'd2', keywords: ['東京', 'Misskey'] },
+	];
+
+	// 1) 該当語句0件 → post + 画像1枚
+	const empty = await runDailyPost();
+	assert.equal(empty.posts.length, 1);
+	assert.equal(empty.posts[0].text, serifs.chart.post);
+	assert.deepEqual(empty.posts[0].fileIds, ['chart-file']);
+
+	// 2) アップロード成功 → postWithTrend + 画像2枚
+	const ok = await runDailyPost({ keywords: dailyKeywords });
+	assert.equal(ok.posts.length, 1);
+	assert.equal(ok.posts[0].text, serifs.chart.postWithTrend);
+	assert.deepEqual(ok.posts[0].fileIds, ['chart-file', 'file-1']);
+	assert.equal(ok.apiCalls[0].params.comment, `${serifs.chart.trendTitle.daily}: 1. Misskey(2件) / 1. 東京(2件)`);
+
+	// 3) アップロード失敗 → post + フォールバック文 + 画像1枚
+	const failed = await runDailyPost({ failUpload: true, keywords: dailyKeywords });
+	assert.equal(failed.posts.length, 1);
+	assert.equal(failed.posts[0].text, serifs.chart.post + '\n\n' + serifs.chart.trend(['Misskey', '東京']));
+	assert.deepEqual(failed.posts[0].fileIds, ['chart-file']);
 });

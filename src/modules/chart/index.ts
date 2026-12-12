@@ -70,7 +70,7 @@ export default class extends Module {
 		let trendText = '';
 		if (trend.length > 0) {
 			try {
-				const rankingFile = await this.uploadRanking(trend, '今日よく見かけた言葉', 'trend-ranking.png');
+				const rankingFile = await this.uploadRanking(trend, serifs.chart.trendTitle.daily, 'trend-ranking.png');
 				fileIds.push(rankingFile.id);
 			} catch (e) {
 				this.log(`Failed to upload trend ranking: ${e}`);
@@ -80,7 +80,7 @@ export default class extends Module {
 
 		this.log('Posting...');
 		this.ai.post({
-			text: serifs.chart.post + trendText,
+			text: (fileIds.length > 1 ? serifs.chart.postWithTrend : serifs.chart.post) + trendText,
 			fileIds
 		});
 	}
@@ -98,7 +98,7 @@ export default class extends Module {
 			if (trend.length > 0) {
 				await this.postTrendNote(
 					trend,
-					'今週よく見かけた言葉',
+					serifs.chart.trendTitle.weekly,
 					'trend-ranking-weekly.png',
 					serifs.chart.weeklyTrend,
 					serifs.chart.weeklyTrendFallback(trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)))
@@ -117,7 +117,7 @@ export default class extends Module {
 				const month = now.getMonth() + 1;
 				await this.postTrendNote(
 					trend,
-					`${month}月によく見かけた言葉`,
+					serifs.chart.trendTitle.monthly(month),
 					'trend-ranking-monthly.png',
 					serifs.chart.monthlyTrend(month),
 					serifs.chart.monthlyTrendFallback(month, trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)))
