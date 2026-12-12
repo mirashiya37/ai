@@ -569,9 +569,7 @@ export default {
 			weekly: '今週MiyaraKeyでよく見かけた言葉',
 			monthly: (month: number) => `${month}月にMiyaraKeyでよく見かけた言葉`
 		},
-		weeklyTrend: '今週MiyaraKeyでよく見かけた言葉をまとめてみました！',
 		weeklyTrendFallback: (keywords: string[]) => `今週MiyaraKeyでよく見かけた言葉は「${keywords.join('」「')}」でした！`,
-		monthlyTrend: (month: number) => `${month}月にMiyaraKeyでよく見かけた言葉をまとめてみました！`,
 		monthlyTrendFallback: (month: number, keywords: string[]) => `${month}月にMiyaraKeyでよく見かけた言葉は「${keywords.join('」「')}」でした！`
 	},
 
