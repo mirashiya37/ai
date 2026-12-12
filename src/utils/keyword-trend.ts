@@ -66,13 +66,18 @@ export function countKeywords(ai: 藍, notes: { id: string; keywords: string[] }
 	collection.update(doc);
 }
 
+export type TrendEntry = {
+	keyword: string;
+	count: number;
+};
+
 /**
- * よく見かけた語句を多い順に取り出して、数をリセットする。
+ * よく見かけた語句を多い順に件数付きで取り出して、数をリセットする。
  * 大文字・小文字違いの表記は合算し、最も多く出た表記(同数なら文字コード順)を代表として返す。
  * @param limit 取り出す数
  * @param minCount これより少ない投稿にしか出ていない語句は除く
  */
-export function takeTrend(ai: 藍, limit = 5, minCount = 2): string[] {
+export function takeTrendWithCount(ai: 藍, limit = 10, minCount = 2): TrendEntry[] {
 	const { collection, doc } = getDoc(ai);
 	const variants = doc.variants!;
 
@@ -96,20 +101,19 @@ export function takeTrend(ai: 藍, limit = 5, minCount = 2): string[] {
 		mergedVariants.set(key, vMap);
 	}
 
-	const ranked: { label: string; count: number }[] = [];
+	const ranked: TrendEntry[] = [];
 	for (const [key, count] of mergedCounts.entries()) {
 		if (count < minCount) continue;
 		const vMap = mergedVariants.get(key);
-		const label = vMap != null && vMap.size > 0
+		const keyword = vMap != null && vMap.size > 0
 			? [...vMap.entries()].sort(([a, countA], [b, countB]) => countB - countA || (a < b ? -1 : a > b ? 1 : 0))[0][0]
 			: key;
-		ranked.push({ label, count });
+		ranked.push({ keyword, count });
 	}
 
 	const trend = ranked
-		.sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))
-		.slice(0, limit)
-		.map(entry => entry.label);
+		.sort((a, b) => b.count - a.count || (a.keyword < b.keyword ? -1 : a.keyword > b.keyword ? 1 : 0))
+		.slice(0, limit);
 
 	// 投稿IDは残す(次の集計で、すでに数えた投稿をまた数えないように)
 	doc.counts = {};
@@ -117,4 +121,13 @@ export function takeTrend(ai: 藍, limit = 5, minCount = 2): string[] {
 	collection.update(doc);
 
 	return trend;
+}
+
+/**
+ * よく見かけた語句を多い順に取り出して、数をリセットする。
+ * @param limit 取り出す数
+ * @param minCount これより少ない投稿にしか出ていない語句は除く
+ */
+export function takeTrend(ai: 藍, limit = 5, minCount = 2): string[] {
+	return takeTrendWithCount(ai, limit, minCount).map(entry => entry.keyword);
 }

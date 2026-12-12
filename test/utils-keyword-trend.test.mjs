@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import loki from 'lokijs';
-import { countKeywords, takeTrend } from '../built/utils/keyword-trend.js';
+import { countKeywords, takeTrend, takeTrendWithCount } from '../built/utils/keyword-trend.js';
 
 function makeAi() {
 	const db = new loki('test.json');
@@ -103,4 +103,23 @@ test('constructor や __proto__ などの特別なプロパティ名でも壊れ
 		{ id: 'n3', keywords: ['constructor', '__proto__'] },
 	]);
 	assert.deepEqual(takeTrend(ai), ['Constructor', '__proto__']);
+});
+
+test('takeTrendWithCount は件数付きで最大10件まで多い順に返し、リセットする', () => {
+	const ai = makeAi();
+	const words = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'A10', 'A11'];
+	const notes = [];
+	for (let i = 0; i < words.length; i++) {
+		const count = words.length - i + 1; // A1=12件 ... A11=2件
+		for (let c = 0; c < count; c++) {
+			notes.push({ id: `n-${i}-${c}`, keywords: [words[i]] });
+		}
+	}
+	countKeywords(ai, notes);
+
+	const res = takeTrendWithCount(ai);
+	assert.equal(res.length, 10);
+	assert.deepEqual(res[0], { keyword: 'A1', count: 12 });
+	assert.deepEqual(res[9], { keyword: 'A10', count: 3 });
+	assert.deepEqual(takeTrendWithCount(ai), []);
 });

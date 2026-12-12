@@ -3,9 +3,10 @@ import Module from '@/module.js';
 import serifs from '@/serifs.js';
 import Message from '@/message.js';
 import { renderChart } from './render-chart.js';
+import { formatRankingAlt, renderRanking } from './render-ranking.js';
 import { items } from '@/vocabulary.js';
 import config from '@/config.js';
-import { takeTrend } from '@/utils/keyword-trend.js';
+import { takeTrendWithCount } from '@/utils/keyword-trend.js';
 
 export default class extends Module {
 	public readonly name = 'chart';
@@ -34,14 +35,38 @@ export default class extends Module {
 
 		this.log('Time to chart');
 		const file = await this.genChart('notes');
+		const fileIds = [file.id];
 
-		// 前回の投稿から今回までに、タイムラインでよく見かけた言葉を添える
-		const trend = takeTrend(this.ai);
+		// 前回の投稿から今回までに、タイムラインでよく見かけた言葉をランキング画像で添える
+		const trend = takeTrendWithCount(this.ai, 10);
+		let trendText = '';
+		if (trend.length > 0) {
+			try {
+				this.log('Trend ranking rendering...');
+				const rankingImg = renderRanking(trend);
+				const rankingFile: any = await this.ai.upload(rankingImg, {
+					filename: 'trend-ranking.png',
+					contentType: 'image/png'
+				});
+				try {
+					await this.ai.api('drive/files/update', {
+						fileId: rankingFile.id,
+						comment: formatRankingAlt(trend)
+					});
+				} catch (e) {
+					this.log(`Failed to set alt text for trend ranking: ${e}`);
+				}
+				fileIds.push(rankingFile.id);
+			} catch (e) {
+				this.log(`Failed to upload trend ranking: ${e}`);
+				trendText = '\n\n' + serifs.chart.trend(trend.slice(0, 5).map(t => t.keyword));
+			}
+		}
 
 		this.log('Posting...');
 		this.ai.post({
-			text: serifs.chart.post + (trend.length > 0 ? '\n\n' + serifs.chart.trend(trend) : ''),
-			fileIds: [file.id]
+			text: serifs.chart.post + trendText,
+			fileIds
 		});
 	}
 
