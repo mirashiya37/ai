@@ -1,13 +1,23 @@
 # ベースイメージはダイジェストで固定する(タグが指す中身が、知らないうちに変わらないように)。
-# 更新するときは `docker buildx imagetools inspect node:lts` で新しいダイジェストを調べ、ビルドして確かめてから差し替える
-FROM node:lts@sha256:6449e19d8184d84062525b6a7524def03146c2cb04a7f08b076680d0e8e4240a
+# 更新するときは `docker buildx imagetools inspect node:lts-slim` で新しいダイジェストを調べ、ビルドして確かめてから差し替える
+FROM node:lts-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
-RUN apt-get update && apt-get install tini --no-install-recommends -y && apt-get clean && rm -rf /var/lib/apt/lists/*
+# tini・証明書・canvas の実行に必要な共有ライブラリを入れる
+RUN apt-get update && apt-get install --no-install-recommends -y \
+  tini \
+  ca-certificates \
+  libcairo2 \
+  libpango-1.0-0 \
+  libpangocairo-1.0-0 \
+  libjpeg62-turbo \
+  libgif7 \
+  librsvg2-2 \
+  && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 ARG enable_mecab=1
 
 RUN if [ $enable_mecab -ne 0 ]; then apt-get update \
-  && apt-get install mecab libmecab-dev mecab-ipadic-utf8 make curl xz-utils file sudo --no-install-recommends -y \
+  && apt-get install mecab libmecab-dev mecab-ipadic-utf8 git make curl xz-utils file patch sudo --no-install-recommends -y \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/* \
   && cd /opt \
@@ -16,7 +26,7 @@ RUN if [ $enable_mecab -ne 0 ]; then apt-get update \
   && ./bin/install-mecab-ipadic-neologd -n -y \
   && rm -rf /opt/mecab-ipadic-neologd \
   && echo "dicdir = /usr/lib/x86_64-linux-gnu/mecab/dic/mecab-ipadic-neologd/" > /etc/mecabrc \
-  && apt-get purge git make curl xz-utils file -y; fi
+  && apt-get purge git make curl xz-utils file patch -y; fi
 
 # 形態素解析に Sudachi も使えるようにする(config.json の morphAnalyzer で選ぶ)
 # 辞書を更新するときは、SudachiDict のバージョンを上げる(ビルドキャッシュが効くので、上げないと更新されない)
