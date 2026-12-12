@@ -22,7 +22,7 @@ RUN if [ $enable_mecab -ne 0 ]; then apt-get update \
 # 辞書を更新するときは、SudachiDict のバージョンを上げる(ビルドキャッシュが効くので、上げないと更新されない)
 ARG enable_sudachi=1
 ARG sudachipy_version=0.7.0
-ARG sudachidict_version=20260723.1
+ARG sudachidict_version=20261015
 
 RUN if [ $enable_sudachi -ne 0 ]; then apt-get update \
   && apt-get install python3-venv --no-install-recommends -y \
