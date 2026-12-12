@@ -122,12 +122,3 @@ export function takeTrendWithCount(ai: 藍, limit = 10, minCount = 2): TrendEntr
 
 	return trend;
 }
-
-/**
- * よく見かけた語句を多い順に取り出して、数をリセットする。
- * @param limit 取り出す数
- * @param minCount これより少ない投稿にしか出ていない語句は除く
- */
-export function takeTrend(ai: 藍, limit = 5, minCount = 2): string[] {
-	return takeTrendWithCount(ai, limit, minCount).map(entry => entry.keyword);
-}
