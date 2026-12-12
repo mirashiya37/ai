@@ -24,7 +24,7 @@
 - 実環境の値は、コード・ドキュメント・コミットメッセージのどこにもコミットしない。
   対象は、接続先、パス、ユーザー名、メールアドレス、認証情報など。
   必要なときは `<スタックの絶対パス>` のようなプレースホルダーで書く。
-- Git 管理外のファイル(`.gitignore` 済み): `config.json`、`data/`、`font.ttf`、`.env`、`docker-compose.override.yml`。
+- Git 管理外のファイル(`.gitignore` 済み): `config.json`、`data/`、`font.ttf`、`.env`、`docker-compose.override.yml`、`.reviews/`。
   これらを `git add -f` で追加しない。
 
 ## ビルドと CI
@@ -106,9 +106,9 @@
 Gemini(Antigravity) と Claude を連携させて開発を進める。
 
 - **Gemini(Antigravity)**: 役割に応じてモデル帯を使い分ける。
-  - **高推論(Pro / High)**: 新機能の設計・仕様整理、複雑な不具合の原因調査、`upstream/master` マージ時の競合解消。
+  - **高推論(Carbon / High)**: 新機能の設計・仕様整理、複雑な不具合の原因調査、`upstream/master` マージ時の競合解消。
   - **主力(Neon / Medium)**: 日常のメイン実装(機能追加・不具合修正)、単体テストの作成・実行、Docker 動作確認、`docs/features.md` や `docs/config.md` の更新。
   - **軽量・高速(Flash)**: コードベース内の簡単な調査、定型作業(`_v`・`docs/changelog.md` の更新、コミット・push、`gh` でのデプロイ確認、軽微な修正)。
 - **Claude**: 実装差分(`git diff` や直近コミット)のクロスレビュー、および藍のセリフ(`src/serifs.ts` など)の表現・口調調整を担当する。
-- **クロスレビュー**: コミットや push の前に、実装担当とは別モデルで `.agents/skills/cross-review/SKILL.md` の観点に沿ってレビューする。
+- **クロスレビュー**: コミットや push の前に、実装担当とは別モデルで `.agents/skills/cross-review/SKILL.md` の観点に沿ってレビューする。レビュー結果の受け渡しには `.reviews/`(Git 管理外、既定は `.reviews/latest.md`)を使う。
 - **同時編集しない**: 同じファイルを両方で同時に編集せず、`git diff` やコミットを区切りにして引き継ぐ。大きな改修は作業ブランチを切って進める。

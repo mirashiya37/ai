@@ -6,3 +6,4 @@ font.ttf
 .env
 docker-compose.override.yml
 data/
+.reviews/
