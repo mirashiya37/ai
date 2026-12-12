@@ -39,8 +39,10 @@ test('kindOf は固有名詞と普通名詞を見分ける', () => {
 	assert.equal(kindOf(common('武勇伝')), 'common');
 });
 
-test('「今日よく見かけた言葉」には、固有名詞だけを数える', () => {
+test('「今日よく見かけた言葉」には、2文字以上の固有名詞だけを数える', () => {
 	assert.deepEqual(trendKeywordsOf([proper('初音ミク'), common('武勇伝'), proper('東京'), common('ジンギスカン')]), ['初音ミク', '東京']);
+	assert.deepEqual(trendKeywordsOf([proper('X'), proper('日'), proper('AI'), proper('YouTube')]), ['AI', 'YouTube'], '1文字の固有名詞は集計から除外する');
+	assert.equal(isLearnableToken(proper('X'), none), true, '語句の学習自体は1文字の固有名詞も従来どおり対象');
 	assert.deepEqual(trendKeywordsOf([common('武勇伝')]), []);
 	assert.deepEqual(trendKeywordsOf([]), []);
 });

@@ -93,7 +93,12 @@ export function kindOf(token: string[]): KeywordKind {
 	return token[2] === '固有名詞' ? 'proper' : 'common';
 }
 
-/** 「今日よく見かけた言葉」に数える語。固有名詞だけにする(普通名詞は、一般的すぎる語が上位に混ざるので数えない) */
+/** 「今日よく見かけた言葉」に数える語の、最小の文字数 */
+const TREND_KEYWORD_MIN_LENGTH = 2;
+
+/** 「今日よく見かけた言葉」に数える語。2文字以上の固有名詞だけにする(普通名詞や1文字の語は上位に混ざりやすいので数えない) */
 export function trendKeywordsOf(tokens: string[][]): string[] {
-	return tokens.filter(token => kindOf(token) === 'proper').map(token => token[0]);
+	return tokens
+		.filter(token => kindOf(token) === 'proper' && token[0].length >= TREND_KEYWORD_MIN_LENGTH)
+		.map(token => token[0]);
 }
