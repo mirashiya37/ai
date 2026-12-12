@@ -1,11 +1,10 @@
 # CLAUDE.md
 
 `syuilo/ai`(Misskey のBot「藍」)を、自サーバ向けに改修した Fork。
-バージョンの付け方は [docs/versioning.md](docs/versioning.md)、
-形態素解析(MeCab / Sudachi)の切り替えは [docs/morph-analyzer.md](docs/morph-analyzer.md) を参照。
-`config.json` の項目は [docs/config.md](docs/config.md)(**項目を足したら、ここも更新する**)。
-独自機能の一覧は [docs/features.md](docs/features.md)(あだ名は [docs/nickname.md](docs/nickname.md))、バージョンごとの変更は [docs/changelog.md](docs/changelog.md)、
-テストは [docs/testing.md](docs/testing.md)。
+ドキュメントの全体像は [docs/README.md](docs/README.md) を参照。
+(`config.json` の項目は [docs/config.md](docs/config.md)、独自機能は [docs/features.md](docs/features.md) / [docs/nickname.md](docs/nickname.md)、
+テストは [docs/testing.md](docs/testing.md)、バージョンと履歴は [docs/versioning.md](docs/versioning.md) / [docs/changelog.md](docs/changelog.md)、
+形態素解析は [docs/morph-analyzer.md](docs/morph-analyzer.md))。
 
 ## ブランチと本番反映
 
@@ -68,19 +67,15 @@
 
 ## 学習した語句(キーワード)を使うとき
 
+仕様の詳細は [docs/features.md](docs/features.md) を参照。改修時は次の制約を守る。
+
 - 語句を混ぜたアイテム名は `src/utils/gen-item-with-keyword.ts` の `genItemWithKeyword()` で作る。
   `vocabulary.ts` の `genItem()` は upstream のファイルで、引き継ぎコードにも使われるため変更しない。
 - おみくじは「同じ人・同じ日なら同じ結果」を保つ。候補の語句は `getLearnedKeywords(ai, その日の0時)` で固定し、
   乱数の消費順も変えない。語句を消す処理(忘却など)は、日付が変わったときにだけ行う。
-- 人名は、細分類が「姓」「名」のものだけを学習しない(キャラクター名は覚える)。条件は `src/modules/keyword/token-filter.ts` の `isLearnableToken`。
-- 普通名詞は、細分類が「一般」・3文字以上・英数字だけでもひらがなだけでもない語に限って覚える(`src/modules/keyword/token-filter.ts`)。
-  固有名詞の語を埋もれさせないため。条件を緩める(1〜2文字、サ変可能など)と、「天気」「発見」のような語が大量に混ざる。
-- 覚える語は、まず固有名詞と普通名詞のどちらから選ぶかを、`config.json` の `keywordProperRate`(既定 0.6=固有名詞 60%)で決める(`src/modules/keyword/pick-candidate.ts`)。
-  割合を変えるときはこの値を変える。普通名詞の条件(token-filter.ts)を緩めても、割合は変わらないが、普通名詞の候補が増える。
-- 不適切語句の自動除外は、いまは入れていない(方針として見送り)。気づいたものはマスターが `/forget 語句` で消す。
-  ただし形容詞は、悪口があだ名などに付くのを防ぐため、`token-filter.ts` の一覧(`EXCLUDED_ADJECTIVES`)で除外する。
-  「今日よく見かけた言葉」に毎日出る一般的な語句(日本など)も、同じく `/forget` で除外する運用にしている。
-  自動で除くなら `getLearnedKeywords` に条件を足す。
+- 学習対象の絞り込み(人名の姓・名除外、普通名詞の条件、`EXCLUDED_ADJECTIVES`)は `src/modules/keyword/token-filter.ts`、
+  固有名詞と普通名詞の比率制御(`keywordProperRate`)は `src/modules/keyword/pick-candidate.ts` に集約している。
+  不適切語句の自動除外は入れず、マスターの `/forget` 運用を前提とする(形容詞のみ `EXCLUDED_ADJECTIVES` で除外)。
 - 外部コマンド(Sudachi など)で大量のテキストを解析するときは、`keyword/mecab.ts` の `cmd()` を使わない。出力が大きい(約16KB以上)と、
   終わらないまま止まる(MeCab は1件ずつ呼ぶので、upstream では起きない)。`keyword/sudachi.ts` の `run()` のように `data` イベントで集める。
 - `KeywordModule` は `src/index.ts` で `CoreModule` の次に置いている(マスター用コマンドを、トークなどの反応より先に処理するため)。順番を変えない。

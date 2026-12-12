@@ -88,16 +88,7 @@
 
 〇〇がマスターなら、あだ名を考えて、マスターの呼び名(または表示名)を変え、マスターに知らせる。既定はオフ。
 呼び名にも表示名にもしない設定のときは使わず、ほかの人のあだ名と同じ提案になる(下の「使うのは」)。
-
-```jsonc
-// config.json
-"masterNicknameNames": ["マスター", "<マスターの呼び名>"], // 〇〇がこれならマスター(複数可。敬称は付いても付かなくてもよい)。先頭は、通知や返事でマスターを呼ぶ言い方
-"masterNicknameNotify": "mention",  // 伝え方: "off"(既定)| "mention" | "chat"
-"masterNicknameMentionVisibility": "home", // mention のときの公開範囲の上限: "public"(既定。頼まれた投稿のまま)| "home" | "specified"
-"masterNicknameUpdateName": true,    // 考えたあだ名を、藍の中のマスターの呼び名にするか(既定 false)
-"masterNicknamePerUserDaily": 1,     // 同じ人が1日に頼める回数(既定 1。0 なら制限しない)
-"masterNicknameIntervalMinutes": 180 // マスターに伝える間隔(分。既定 180。0 なら制限しない)
-```
+設定項目(`masterNickname*`・`masterRename*`)と既定値は [config.md](config.md) の「マスターのあだ名(独自機能)」を参照。
 
 - **使うのは**、`master` があり、`/nickname off` にしていなくて、次のどれかのとき: 呼び名にする(`masterNicknameUpdateName`)、表示名の変更がオンで許可が使える。
   **どちらも使わないときは、マスターには何も起きないので、「マスターのあだ名」「マスターさんのあだ名」は、ほかの人のあだ名として扱う**

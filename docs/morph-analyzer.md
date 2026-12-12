@@ -22,13 +22,8 @@
 
 ## 設定(`config.json`)
 
-(すべての項目は [config.md](config.md))
-
-| 項目 | 既定 | 内容 |
-|---|---|---|
-| `morphAnalyzer` | `mecab` | `sudachi` にすると Sudachi を使う。**本番では必須** |
-| `sudachi` | `sudachipy` | sudachipy のコマンド |
-| `sudachiDict` | `full` | 辞書の種類(`small` / `core` / `full`)。イメージに入っているのは `full` だけ |
+設定項目(`morphAnalyzer`・`sudachi`・`sudachiDict`・`mecab`・`mecabDic`)と既定値は [config.md](config.md) の「語句の学習と形態素解析」を参照。
+本番イメージには MeCab を入れていないため、`"morphAnalyzer": "sudachi"` が必須。
 
 `config.json` を変えたら、`docker compose up -d --force-recreate` でコンテナを作り直す
 (ファイル単体でマウントしているため、`docker compose restart` では反映されないことがある)。
