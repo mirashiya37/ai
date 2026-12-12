@@ -255,6 +255,11 @@ export default class extends Module {
 		const interestedNotes = publicNotes.filter(note => !isBotNote(note));
 		const botNoteCount = publicNotes.length - interestedNotes.length;
 
+		if (interestedNotes.length === 0) {
+			this.log(`Learn: 0 notes (${botNoteCount} bot notes skipped)`);
+			return;
+		}
+
 		let keywords: string[][] = [];
 		const adjectives: string[] = [];
 		const ignored = new Set(this.getIgnored());

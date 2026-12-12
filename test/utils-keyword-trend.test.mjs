@@ -213,3 +213,23 @@ test('旧形式データ(weekly/monthly 無し)が残っていても壊れずに
 		{ keyword: '大阪', count: 2 },
 	]);
 });
+
+test('countKeywords は空配列や既読ノートのみのときコレクションを更新しない', () => {
+	const ai = makeAi();
+	const col = ai.getCollection('_keyword_trend');
+	let updates = 0;
+	const origUpdate = col.update.bind(col);
+	col.update = doc => {
+		updates++;
+		return origUpdate(doc);
+	};
+
+	countKeywords(ai, []);
+	assert.equal(updates, 0);
+
+	countKeywords(ai, [{ id: 'n1', keywords: ['東京'] }]);
+	assert.equal(updates, 1);
+
+	countKeywords(ai, [{ id: 'n1', keywords: ['東京'] }]);
+	assert.equal(updates, 1);
+});

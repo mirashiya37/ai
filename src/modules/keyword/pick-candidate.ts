@@ -18,8 +18,12 @@ export function resolveProperRate(value: unknown): number {
  * @param random 0以上1未満の乱数
  */
 export function pickCandidate(candidates: string[][], properRate: number, random: () => number = Math.random): string[] | undefined {
-	const proper = candidates.filter(token => kindOf(token) === 'proper');
-	const common = candidates.filter(token => kindOf(token) === 'common');
+	const proper: string[][] = [];
+	const common: string[][] = [];
+	for (const token of candidates) {
+		if (kindOf(token) === 'proper') proper.push(token);
+		else common.push(token);
+	}
 
 	const pool = choosePool(proper, common, properRate, random);
 	if (pool.length === 0) return undefined;

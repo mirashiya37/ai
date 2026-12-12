@@ -8,6 +8,7 @@ const TIMEOUT = 1000 * 60;
  * 全体がエラーになる。Misskey の投稿は3000文字までだが、他のサーバーからは長い投稿が来ることがあるので、切り詰める。
  */
 const MAX_TEXT_LENGTH = 5000;
+const KATAKANA_READING = /^[ァ-ヶー・]+$/;
 
 /**
  * コマンドを実行して、標準出力を行ごとに返す。
@@ -43,6 +44,7 @@ function run(command: string, args: string[], stdin: string): Promise<string[]> 
  * @returns Tokens for each text
  */
 export async function sudachi(texts: string[], sudachi = 'sudachipy', dict = 'full'): Promise<string[][][]> {
+	if (texts.length === 0) return [];
 	const input = texts.map(text => text.slice(0, MAX_TEXT_LENGTH).replace(/[\n\s\t]/g, ' ')).join('\n') + '\n';
 	const lines = await run(sudachi, ['tokenize', '-m', 'C', '-a', '-s', dict], input);
 
@@ -63,7 +65,7 @@ export async function sudachi(texts: string[], sudachi = 'sudachipy', dict = 'fu
 		// 辞書にない語や、読みがカタカナでない語(「ｗｗ」の読みが「ww」になるなど)は、
 		// MeCab で読みが無い語と同じく読みを空にする
 		const isOov = line.endsWith('\t(OOV)');
-		const validReading = !isOov && reading != null && /^[ァ-ヶー・]+$/.test(reading) ? reading : undefined;
+		const validReading = !isOov && reading != null && KATAKANA_READING.test(reading) ? reading : undefined;
 
 		const token = [surface, ...pos.split(','), dictionaryForm];
 		if (validReading != null) token.push(validReading);

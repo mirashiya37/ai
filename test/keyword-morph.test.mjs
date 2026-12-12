@@ -48,6 +48,11 @@ async function assertTokens(result) {
 	assert.ok(tanaka && tokyo && buyuden);
 }
 
+test('Sudachi: 空配列を渡したときはプロセスを起動せず空配列を返す', async () => {
+	const { sudachi } = await import('../built/modules/keyword/sudachi.js');
+	assert.deepEqual(await sudachi([], '__nonexistent_sudachipy__', 'full'), []);
+});
+
 test('Sudachi: テキストごとに MeCab と同じ並びのトークンを返し、覚える語を正しく判定できる', { skip: skipReason('sudachipy') }, async () => {
 	await assertTokens(await analyzeWith({ morphAnalyzer: 'sudachi', sudachi: 'sudachipy', sudachiDict: 'full' }));
 });

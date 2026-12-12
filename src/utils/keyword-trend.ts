@@ -70,9 +70,8 @@ function setOwn<T>(obj: Record<string, T>, key: string, value: T) {
 	}
 }
 
-function addToBucket(bucket: TrendBucket, uniqueKeys: Set<string>, uniqueSurfaces: Set<string>) {
-	for (const surface of uniqueSurfaces) {
-		const key = surface.toLowerCase();
+function addToBucket(bucket: TrendBucket, uniqueKeys: Set<string>, surfaceKeys: [string, string][]) {
+	for (const [surface, key] of surfaceKeys) {
 		let variantBucket: Record<string, number>;
 		if (hasOwn(bucket.variants, key)) {
 			variantBucket = bucket.variants[key];
@@ -94,6 +93,8 @@ function addToBucket(bucket: TrendBucket, uniqueKeys: Set<string>, uniqueSurface
  * 英字の大文字・小文字は区別せずまとめて数え、同じ投稿が次の学習でも読まれることがあるので数えた投稿は飛ばす。
  */
 export function countKeywords(ai: 藍, notes: { id: string; keywords: string[] }[]) {
+	if (notes.length === 0) return;
+
 	const { collection, doc } = getDoc(ai);
 	const seen = new Set(doc.seenNoteIds);
 	const buckets: TrendBucket[] = [
@@ -101,24 +102,29 @@ export function countKeywords(ai: 藍, notes: { id: string; keywords: string[] }
 		getBucket(doc, 'weekly'),
 		getBucket(doc, 'monthly'),
 	];
+	let added = false;
 
 	for (const note of notes) {
 		if (seen.has(note.id)) continue;
 		seen.add(note.id);
 		doc.seenNoteIds.push(note.id);
+		added = true;
 
 		const uniqueKeys = new Set<string>();
-		const uniqueSurfaces = new Set(note.keywords);
+		const surfaceKeys: [string, string][] = [];
 
-		for (const surface of uniqueSurfaces) {
-			uniqueKeys.add(surface.toLowerCase());
+		for (const surface of new Set(note.keywords)) {
+			const key = surface.toLowerCase();
+			uniqueKeys.add(key);
+			surfaceKeys.push([surface, key]);
 		}
 
 		for (const bucket of buckets) {
-			addToBucket(bucket, uniqueKeys, uniqueSurfaces);
+			addToBucket(bucket, uniqueKeys, surfaceKeys);
 		}
 	}
 
+	if (!added) return;
 	doc.seenNoteIds = doc.seenNoteIds.slice(-SEEN_NOTES_LIMIT);
 	collection.update(doc);
 }
@@ -163,9 +169,16 @@ export function takeTrendWithCount(ai: 藍, limit = 10, minCount = 2, period: Tr
 	for (const [key, count] of mergedCounts.entries()) {
 		if (count < minCount) continue;
 		const vMap = mergedVariants.get(key);
-		const keyword = vMap != null && vMap.size > 0
-			? [...vMap.entries()].sort(([a, countA], [b, countB]) => countB - countA || (a < b ? -1 : a > b ? 1 : 0))[0][0]
-			: key;
+		let keyword = key;
+		if (vMap != null && vMap.size > 0) {
+			let bestCount = -1;
+			for (const [surface, vCount] of vMap.entries()) {
+				if (vCount > bestCount || (vCount === bestCount && surface < keyword)) {
+					keyword = surface;
+					bestCount = vCount;
+				}
+			}
+		}
 		ranked.push({ keyword, count });
 	}
 
