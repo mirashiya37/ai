@@ -55,11 +55,12 @@ export function formatRankingAlt(items: TrendEntry[], title = '今日よく見�
 	const body = ranked.map(item => `${item.rank}. ${item.keyword}(${item.count}件)`).join(' / ');
 	const text = `${title}: ${body}`;
 	if (text.length <= 500) return text;
-	const chars = Array.from(text);
-	while (chars.length > 0 && chars.join('').length > 499) {
-		chars.pop();
+	let out = '';
+	for (const ch of text) {
+		if (out.length + ch.length > 499) break;
+		out += ch;
 	}
-	return chars.join('') + '…';
+	return out + '…';
 }
 
 function fillRoundedRect(
@@ -86,12 +87,17 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
 	if (ctx.measureText(text).width <= maxWidth) return text;
 	const ellipsis = '…';
 	const chars = Array.from(text);
-	while (chars.length > 0) {
-		chars.pop();
-		const candidate = chars.join('') + ellipsis;
-		if (ctx.measureText(candidate).width <= maxWidth) return candidate;
+	let low = 0;
+	let high = chars.length - 1;
+	while (low < high) {
+		const mid = Math.ceil((low + high) / 2);
+		if (ctx.measureText(chars.slice(0, mid).join('') + ellipsis).width <= maxWidth) {
+			low = mid;
+		} else {
+			high = mid - 1;
+		}
 	}
-	return ellipsis;
+	return low > 0 ? chars.slice(0, low).join('') + ellipsis : ellipsis;
 }
 
 /**
