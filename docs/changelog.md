@@ -3,6 +3,14 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk6.6.0
+
+機能追加
+
+- よく見かけた言葉の収集を独立した `trend` モジュール(`src/modules/trend/index.ts`)に分離し、10分おきにグローバルタイムラインを前回の最新投稿IDまで最大1,000件遡って取得するようにした([features.md](features.md))。
+- 1回の収集周期(10分)につき同一ユーザー・同一語句のカウントを1回までに制限し、短時間の連投による偏りを抑えるようにした。
+- ワード集計データの保存先を `data/memory.json` から独立した `data/trend.json` へ分離し(初回は旧 `_keyword_trend` コレクションから自動移行)、単一表記の語句を文字列で保持する省メモリ化を行った。
+
 ## 2.0.1-mk6.5.0
 
 機能追加
