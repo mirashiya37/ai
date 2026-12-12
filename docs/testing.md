@@ -62,6 +62,7 @@ node --test 'test/*.test.mjs'
 | `utils-inc-love-once-a-day.test.mjs` | 親愛度を1日1回だけ上げる(`src/utils/inc-love-once-a-day.ts`) | 同じ日は1回だけ、日付が変われば再び上げる、モジュールのほかのデータは残す |
 | `utils-notify-master.test.mjs` | マスターへのチャット通知(`src/utils/notify-master.ts`) | ユーザー名からIDを引いて送信、キャッシュ済みID指定時はAPI省略、未設定時は何もしない、失敗時は例外を投げずコールバックへ渡す |
 | `utils-gen-item-with-keyword.test.mjs` | 学習した語句を混ぜたアイテム生成(`src/utils/gen-item-with-keyword.ts`) | 学習した形容詞＋名詞・形容詞＋既存アイテム・既存接頭辞＋名詞・修飾語なし、長さ上限、同日再現性、`learnedBefore` フィルタ |
+| `utils-keyword-trend.test.mjs` | 「今日よく見かけた言葉」の集計(`src/utils/keyword-trend.ts`) | 投稿数順の上位取得とリセット、投稿ID重複・1投稿内重複の除外、英字の大文字・小文字の合算と最頻表記の選出、旧形式データの互換、特別なプロパティ名の安全性 |
 
 ## 書くときの注意
 
