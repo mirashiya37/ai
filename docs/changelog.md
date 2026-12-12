@@ -3,6 +3,13 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk6.2.0
+
+機能追加
+
+- あだ名の生成(`talk`)で、上限文字数を15文字に緩和し、本体(名詞)を決めてから残り文字数に収まる修飾語を選ぶようにして、長い語句が弾かれて偏る問題を解消した([nickname.md](nickname.md))。
+- 学習した語句を使うアイテム生成(`genItemWithKeyword()`)で、学習した名詞の採用率を30%から60%に引き上げた([features.md](features.md) の「使われる場所」)。
+
 ## 2.0.1-mk6.1.0
 
 機能追加
