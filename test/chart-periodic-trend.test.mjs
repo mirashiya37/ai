@@ -132,7 +132,7 @@ test('画像アップロード失敗時はテキスト表記(上位5語・MFM無
 
 	assert.equal(posts.length, 1);
 	assert.equal(posts[0].fileIds, undefined);
-	assert.equal(posts[0].text, '4月にMiyaraKeyでよく見かけた言葉は「＠user」「東京」でした！');
+	assert.equal(posts[0].text, '4月にMiyaraKeyでよく見かけた言葉は「東京」「＠user」でした！');
 });
 
 async function runDailyPost({ failUpload = false, keywords = [] } = {}) {
@@ -171,11 +171,11 @@ test('日次チャート投稿: ランキング画像の有無と失敗で本文
 	assert.equal(ok.posts.length, 1);
 	assert.equal(ok.posts[0].text, serifs.chart.postWithTrend);
 	assert.deepEqual(ok.posts[0].fileIds, ['chart-file', 'file-1']);
-	assert.equal(ok.apiCalls[0].params.comment, `${serifs.chart.trendTitle.daily}: 1. @user(2件) / 1. 東京(2件)`);
+	assert.equal(ok.apiCalls[0].params.comment, `${serifs.chart.trendTitle.daily}: 1. 東京(2件) / 1. @user(2件)`);
 
 	// 3) アップロード失敗 → post + フォールバック文(MFM無害化済み) + 画像1枚
 	const failed = await runDailyPost({ failUpload: true, keywords: dailyKeywords });
 	assert.equal(failed.posts.length, 1);
-	assert.equal(failed.posts[0].text, serifs.chart.post + '\n\n' + serifs.chart.trend(['＠user', '東京']));
+	assert.equal(failed.posts[0].text, serifs.chart.post + '\n\n' + serifs.chart.trend(['東京', '＠user']));
 	assert.deepEqual(failed.posts[0].fileIds, ['chart-file']);
 });

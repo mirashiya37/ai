@@ -7,13 +7,13 @@ export type TrendPeriod = 'daily' | 'weekly' | 'monthly';
 
 type TrendBucket = {
 	counts: Record<string, number>;
-	/** 正規化キー(小文字)ごとの、元の表記別の出現投稿数(発表時の代表表記を選ぶため) */
+	/** 正規化キー(NFKC・小文字)ごとの、元の表記別の出現投稿数(発表時の代表表記を選ぶため) */
 	variants: Record<string, Record<string, number>>;
 };
 
 type TrendDoc = {
 	counts: Record<string, number>;
-	/** 正規化キー(小文字)ごとの、元の表記別の出現投稿数(発表時の代表表記を選ぶため) */
+	/** 正規化キー(NFKC・小文字)ごとの、元の表記別の出現投稿数(発表時の代表表記を選ぶため) */
 	variants?: Record<string, Record<string, number>>;
 	weekly?: TrendBucket;
 	monthly?: TrendBucket;
@@ -87,10 +87,29 @@ function addToBucket(bucket: TrendBucket, uniqueKeys: Set<string>, surfaceKeys: 
 	}
 }
 
+/** 全角・半角と英字の大文字・小文字の差を吸収した正規化キー */
+function normalizeKeyword(surface: string): string {
+	return surface.normalize('NFKC').toLowerCase();
+}
+
+const FULL_JAPANESE_CHAR = /[\u3040-\u309F\u30A0-\u30FF\p{Script=Han}]/u;
+const ANY_JAPANESE_CHAR = /[\u3040-\u309F\u30A0-\u30FF\uFF66-\uFF9F\p{Script=Han}]/u;
+
+/** 同率時の並び順: 日本語を含む語を優先(全角を半角カタカナより優先)し、同じ側どうしは文字コード順 */
+function compareKeywordTieBreak(a: string, b: string): number {
+	const aAny = ANY_JAPANESE_CHAR.test(a);
+	const bAny = ANY_JAPANESE_CHAR.test(b);
+	if (aAny !== bAny) return aAny ? -1 : 1;
+	const aFull = FULL_JAPANESE_CHAR.test(a);
+	const bFull = FULL_JAPANESE_CHAR.test(b);
+	if (aFull !== bFull) return aFull ? -1 : 1;
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /**
  * タイムラインの投稿に出てきた語句を数える(1つの投稿に何回出ても1回)。
  * 日次・週次・月次の各バケットに同時に加算する。
- * 英字の大文字・小文字は区別せずまとめて数え、同じ投稿が次の学習でも読まれることがあるので数えた投稿は飛ばす。
+ * 全角・半角や英字の大文字・小文字は区別せずまとめて数え、同じ投稿が次の学習でも読まれることがあるので数えた投稿は飛ばす。
  */
 export function countKeywords(ai: 藍, notes: { id: string; keywords: string[] }[]) {
 	if (notes.length === 0) return;
@@ -114,7 +133,7 @@ export function countKeywords(ai: 藍, notes: { id: string; keywords: string[] }
 		const surfaceKeys: [string, string][] = [];
 
 		for (const surface of new Set(note.keywords)) {
-			const key = surface.toLowerCase();
+			const key = normalizeKeyword(surface);
 			uniqueKeys.add(key);
 			surfaceKeys.push([surface, key]);
 		}
@@ -136,7 +155,7 @@ export type TrendEntry = {
 
 /**
  * よく見かけた語句を多い順に件数付きで取り出して、指定期間の数をリセットする。
- * 大文字・小文字違いの表記は合算し、最も多く出た表記(同数なら文字コード順)を代表として返す。
+ * 全角・半角や大文字・小文字違いの表記は合算し、最も多く出た表記(同数なら日本語優先・文字コード順)を代表として返す。
  * @param limit 取り出す数
  * @param minCount これより少ない投稿にしか出ていない語句は除く
  * @param period 対象期間('daily' | 'weekly' | 'monthly')
@@ -145,12 +164,12 @@ export function takeTrendWithCount(ai: 藍, limit = 10, minCount = 2, period: Tr
 	const { collection, doc } = getDoc(ai);
 	const { counts, variants } = getBucket(doc, period);
 
-	// 旧形式(大文字を含むキーで直接 counts に保存されていたデータ)が残っていても合算できるようにマージする
+	// 旧形式(大文字・全角を含むキーで直接 counts に保存されていたデータ)が残っていても合算できるようにマージする
 	const mergedCounts = new Map<string, number>();
 	const mergedVariants = new Map<string, Map<string, number>>();
 
 	for (const [rawKey, count] of Object.entries(counts)) {
-		const key = rawKey.toLowerCase();
+		const key = normalizeKeyword(rawKey);
 		mergedCounts.set(key, (mergedCounts.get(key) ?? 0) + count);
 
 		const vMap = mergedVariants.get(key) ?? new Map<string, number>();
@@ -173,7 +192,7 @@ export function takeTrendWithCount(ai: 藍, limit = 10, minCount = 2, period: Tr
 		if (vMap != null && vMap.size > 0) {
 			let bestCount = -1;
 			for (const [surface, vCount] of vMap.entries()) {
-				if (vCount > bestCount || (vCount === bestCount && surface < keyword)) {
+				if (vCount > bestCount || (vCount === bestCount && compareKeywordTieBreak(surface, keyword) < 0)) {
 					keyword = surface;
 					bestCount = vCount;
 				}
@@ -183,7 +202,7 @@ export function takeTrendWithCount(ai: 藍, limit = 10, minCount = 2, period: Tr
 	}
 
 	const trend = ranked
-		.sort((a, b) => b.count - a.count || (a.keyword < b.keyword ? -1 : a.keyword > b.keyword ? 1 : 0))
+		.sort((a, b) => b.count - a.count || compareKeywordTieBreak(a.keyword, b.keyword))
 		.slice(0, limit);
 
 	// 投稿IDと他の期間は残す(次の集計で、すでに数えた投稿をまた数えないように)

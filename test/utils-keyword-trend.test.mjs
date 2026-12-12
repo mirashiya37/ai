@@ -160,11 +160,11 @@ test('daily / weekly / monthly がそれぞれ独立してカウント・リセ�
 		{ keyword: '大阪', count: 2 },
 	]);
 
-	// 週次は1日目+2日目の合算(大阪=3, 東京=2, YouTube=2)
+	// 週次は1日目+2日目の合算(大阪=3, 東京=2, YouTube=2 → 同数は日本語優先で東京が先)
 	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'weekly'), [
 		{ keyword: '大阪', count: 3 },
-		{ keyword: 'YouTube', count: 2 },
 		{ keyword: '東京', count: 2 },
+		{ keyword: 'YouTube', count: 2 },
 	]);
 	// 週次リセット後は空
 	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'weekly'), []);
@@ -232,4 +232,38 @@ test('countKeywords は空配列や既読ノートのみのときコレクショ
 
 	countKeywords(ai, [{ id: 'n1', keywords: ['東京'] }]);
 	assert.equal(updates, 1);
+});
+
+test('全角・半角の差(英数字・カタカナ)を NFKC で合算し、同投稿内の表記ゆれも1回だけ数える', () => {
+	const ai = makeAi();
+	countKeywords(ai, [
+		{ id: 'n1', keywords: ['Ｍｉｓｓｋｅｙ', 'Misskey'] },
+		{ id: 'n2', keywords: ['Ｍｉｓｓｋｅｙ'] },
+		{ id: 'n3', keywords: ['ｶﾀｶﾅ'] },
+		{ id: 'n4', keywords: ['カタカナ'] },
+	]);
+
+	// カタカナ(計2: 全角1・半角1 → 日本語優先で全角カタカナ) > Ｍｉｓｓｋｅｙ(計2: 全角2・半角1 → 多い方の全角表記)
+	assert.deepEqual(takeTrendWithCount(ai), [
+		{ keyword: 'カタカナ', count: 2 },
+		{ keyword: 'Ｍｉｓｓｋｅｙ', count: 2 },
+	]);
+});
+
+test('同率順位は日本語(半角カタカナ含む)を英数字・記号より優先し、全角日本語を半角カタカナより優先する', () => {
+	const ai = makeAi();
+	countKeywords(ai, [
+		{ id: 'n1', keywords: ['Alpha', '@tag', 'ｶﾀｶﾅ', 'ずんだもん', 'Misskey日本語', '東京'] },
+		{ id: 'n2', keywords: ['Alpha', '@tag', 'ｶﾀｶﾅ', 'ずんだもん', 'Misskey日本語', '東京'] },
+	]);
+
+	// 全角日本語あり(Misskey日本語 < ずんだもん < 東京) → 半角カタカナ(ｶﾀｶﾅ) → 日本語なし(@tag < Alpha)
+	assert.deepEqual(takeTrendWithCount(ai), [
+		{ keyword: 'Misskey日本語', count: 2 },
+		{ keyword: 'ずんだもん', count: 2 },
+		{ keyword: '東京', count: 2 },
+		{ keyword: 'ｶﾀｶﾅ', count: 2 },
+		{ keyword: '@tag', count: 2 },
+		{ keyword: 'Alpha', count: 2 },
+	]);
 });
