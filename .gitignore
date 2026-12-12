@@ -2,6 +2,10 @@ config.json
 built
 node_modules
 memory.json
+trend.json
+test.trend.json
+*trend.json.broken-*
+*trend.json.tmp.*
 font.ttf
 .env
 docker-compose.override.yml
