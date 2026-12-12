@@ -50,7 +50,7 @@ git diff --cached
 
 1. ビルドと単体テスト:
    ```bash
-   npm run build && node --test 'test/*.test.mjs'
+   (npm run build || true) && node --test 'test/*.test.mjs'
    ```
 2. 型エラー件数が増えていないことの確認（upstream 起因の既存エラーは直さない）:
    - 変更前後で `npx tsc --noEmit` のエラー件数を比較する。

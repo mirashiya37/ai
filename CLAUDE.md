@@ -30,8 +30,8 @@
 ## ビルドと CI
 
 - ビルドは `npm run build`(`tspc`)、起動は `node ./built`。依存は `package-lock.json` で固定していて、CI と Dockerfile は `npm ci` で入れる。
-- **`package.json` の依存を変えたら、ロックファイルも同じコミットで更新する。** 手元の npm と本番(`node:lts`)の npm は版が違うことがあるので、
-  `node_modules` の無い `ai` ディレクトリに `package.json` と `.npmrc` だけを置き、`node:lts` のコンテナで `npm install --package-lock-only` して作る
+- **`package.json` の依存を変えたら、ロックファイルも同じコミットで更新する。** 手元の npm と本番(`node:lts-slim`)の npm は版が違うことがあるので、
+  `node_modules` の無い `ai` ディレクトリに `package.json` と `.npmrc` だけを置き、`node:lts-slim` のコンテナで `npm install --package-lock-only` して作る
   (`node_modules` があるディレクトリで作ると、`integrity` が欠ける)。upstream の取り込みで依存が変わったときも同じ。
 - ベースイメージ(`Dockerfile` の `FROM`)は、ダイジェストで固定している。サードパーティの Actions は、
   タグでなくコミットの SHA で固定していて、コメントに版を書いている。更新するときは、新しい版を調べて SHA を差し替える(勝手には上がらない)。
@@ -43,7 +43,7 @@
 
 ## テスト
 
-- 単体テストは `test/`(`node:test`)。`npm run build && node --test 'test/*.test.mjs'` で実行する。詳しくは [docs/testing.md](docs/testing.md)。
+- 単体テストは `test/`(`node:test`)。`(npm run build || true) && node --test 'test/*.test.mjs'` で実行する(`npm run build` は upstream の型エラーで終了コード 2 になるため)。詳しくは [docs/testing.md](docs/testing.md)。
 - 機能を追加・変更したら、テストも足すか直す。コミットの前に実行して、全部通ることを確かめる。
 - 単体テストのあとは、試験した内容を抜粋して、**実際の Misskey と藍を Docker のコンテナで動かして**確かめる(本番と同じ Dockerfile のイメージ、本番と同じ版・設定の Misskey)。
   コンテナを使わないほうがよい場合は、理由を示して承認を得る。
@@ -60,7 +60,7 @@
 - upstream のコードの不具合は、直すかを確認したうえで、`fix` のコミットで直してよい(独自の修正として扱い、`_v` を上げる)。
   不具合ではない upstream のコードは、同じ処理があっても共通にしない(upstream の挨拶・リバーシなどの「1日1回」の処理など)。
 - 独自の処理で同じことを書くときは、すでにある共通の関数を使う。
-  - `src/utils/`: `choose-pool.ts`(割合でどちらの候補から選ぶか)、`is-master.ts`(マスターの判定)、`inc-love-once-a-day.ts`(親愛度を1日1回上げる)、`notify-master.ts`(マスターにチャットで通知する)
+  - `src/utils/`: `choose-pool.ts`(割合でどちらの候補から選ぶか)、`is-master.ts`(マスターの判定)、`inc-love-once-a-day.ts`(親愛度を1日1回上げる)、`notify-master.ts`(マスターにチャットで通知する)、`reply-with-mention.ts`(投稿返信時のメンション付与)、`keyword-trend.ts`(日次・週次・月次のトレンド集計)、`safe-download.ts`(制限付きの外部ダウンロード)
   - `src/utils/neutralize-mfm.ts`: 利用者が書いた文字列を藍の投稿に入れるときは、これを通す(メンション・MFM・リンクにならないようにする)
   - `src/modules/talk/`: `by-love.ts`(親愛度でセリフを選ぶ。境目の既定は 5 / -3)、`nickname.ts`(あだ名を考える・呼び名にできるか・誰のあだ名か)
   - `src/modules/keyword/`: `morph.ts`(形態素解析の切り替え)、`token-filter.ts`(覚える語の判定と分類)
@@ -90,7 +90,7 @@
 - バージョンは `package.json` の `_v`(`<upstream>-mk<X>.<Y>.<Z>`、例: `2.0.1-mk2.1.0`)。X は破壊的変更、Y は機能追加、Z は不具合修正。
 - 機能や修正を入れたときは、`_v` を上げ、[docs/changelog.md](docs/changelog.md) に追記する。**push していない変更は1つのバージョンにまとめる**
   (機能ごとのコミットでは上げず、push の直前に、前回 push した版から1回だけ、`chore:` コミットで上げる)。
-  `docs`・`chore`・`ci` では上げない。Git のタグは付けない。
+  `docs`・`chore`・`ci`・`refactor`・`test` では上げない。Git のタグは付けない。
 - 破壊的変更の定義や、複数の種類が混ざるときの扱いは [docs/versioning.md](docs/versioning.md) を参照。
 
 ## 実行環境

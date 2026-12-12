@@ -19,9 +19,10 @@
 ## 実行
 
 ```sh
-npm run build
-node --test 'test/*.test.mjs'
+(npm run build || true) && node --test 'test/*.test.mjs'
 ```
+
+- `npm run build` は upstream の型エラーにより終了コード 2 で終わるため、`|| true` を挟むか別行で実行する。
 
 - 引数はファイルのパターンで渡す(`node --test test/` とディレクトリを渡すと、正しく動かない)。
 - `config.json` が無い環境では、モジュール全体を動かすテスト(下の表の「要 config.json」)は飛ばされる(`# config.json がない`)。
@@ -37,7 +38,7 @@ node --test 'test/*.test.mjs'
 |---|---|---|
 | `keyword-pick-candidate.test.mjs` | 学習: 覚える語の選び方(`pick-candidate.ts`) | 固有名詞の割合が設定どおりになる、片方が空のときの切り替え、長い語の優先、`keywordProperRate` の解釈 |
 | `keyword-token-filter.test.mjs` | 学習: 覚える語の判定と分類(`token-filter.ts`) | 人名は姓・名だけ除く、普通名詞の条件、読みが無い語と `/forget` した語の除外、固有名詞と普通名詞の見分け、「今日よく見かけた言葉」は2文字以上の固有名詞だけ |
-| `keyword-morph.test.mjs` | 学習: 形態素解析の切り替え(`morph.ts`) | 本物の Sudachi で解析し、テキストごとに MeCab と同じ並びのトークンを返す、覚える語の判定(固有名詞・人名の姓・普通名詞)。MeCab は入っている環境でだけ(要 config.json と sudachipy) |
+| `keyword-morph.test.mjs` | 学習: 形態素解析の切り替え(`morph.ts`) | 本物の Sudachi で解析し、テキストごとに MeCab と同じ並びのトークンを返す、覚える語の判定(固有名詞・人名の姓・普通名詞)、空配列時は Sudachi プロセスを起動しない。MeCab は入っている環境でだけ(要 config.json と sudachipy) |
 | `keyword-strip-mfm.test.mjs` | 学習: MFM の取り除き(`strip-mfm.ts`) | 関数・装飾・リンク・URL・メンション・ハッシュタグ・引用・コード・絵文字・`<plain>` の扱い、閉じていない MFM、長い本文 |
 | `keyword-note-filter.test.mjs` | 学習: Bot の投稿の除外(`note-filter.ts`) | Bot の投稿は除く、Bot でない・情報が無い投稿は除かない |
 | `keyword-learn-interval.test.mjs` | 学習: 間隔(`learn-interval.ts`)と予約 | 15〜45分の一様で平均30分、乱数の端の値、学習が失敗しても予約が続く(要 config.json) |
@@ -64,7 +65,7 @@ node --test 'test/*.test.mjs'
 | `utils-inc-love-once-a-day.test.mjs` | 親愛度を1日1回だけ上げる(`src/utils/inc-love-once-a-day.ts`) | 同じ日は1回だけ、日付が変われば再び上げる、モジュールのほかのデータは残す |
 | `utils-notify-master.test.mjs` | マスターへのチャット通知(`src/utils/notify-master.ts`) | ユーザー名からIDを引いて送信、キャッシュ済みID指定時はAPI省略、未設定時は何もしない、失敗時は例外を投げずコールバックへ渡す |
 | `utils-gen-item-with-keyword.test.mjs` | 学習した語句を混ぜたアイテム生成(`src/utils/gen-item-with-keyword.ts`) | 学習した形容詞＋名詞・形容詞＋既存アイテム・既存接頭辞＋名詞・修飾語なし、長さ上限、同日再現性、`learnedBefore` フィルタ |
-| `utils-keyword-trend.test.mjs` | 「よく見かけた言葉」の日次・週次・月次集計(`src/utils/keyword-trend.ts`) | 投稿数順の上位取得とリセット、件数付き最大10件取得(`takeTrendWithCount`)、日次・週次・月次の独立カウントとリセット、投稿ID重複・1投稿内重複の除外、英字の大文字・小文字の合算と最頻表記の選出、旧形式データの互換、特別なプロパティ名の安全性 |
+| `utils-keyword-trend.test.mjs` | 「よく見かけた言葉」の日次・週次・月次集計(`src/utils/keyword-trend.ts`) | 投稿数順の上位取得とリセット、件数付き最大10件取得(`takeTrendWithCount`)、日次・週次・月次の独立カウントとリセット、投稿ID重複・1投稿内重複の除外、英字の大文字・小文字の合算と最頻表記の選出、旧形式データの互換、特別なプロパティ名の安全性、空配列・既読のみ時の未更新 |
 
 ## 書くときの注意
 

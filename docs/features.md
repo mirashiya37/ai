@@ -73,6 +73,7 @@ upstream(`syuilo/ai`)に対して、このフォークで追加・変更した�
 
 ```
 [keyword]: Learn: 87 notes (9 bot notes skipped), 12 keywords (3 not yet learned: 1 proper, 2 common)   投稿87件(ほかに Bot の投稿9件は除いた)から覚えられる語12語。うち3語はまだ覚えていない(固有名詞1、普通名詞2)
+[keyword]: Learn: 0 notes (3 bot notes skipped)                                   対象となる投稿が0件のとき(形態素解析はスキップする)
 [keyword]: Learned: "ずんだもん" (proper)                                         新しく覚えた(「覚えました」を投稿する)。proper は固有名詞、common は普通名詞
 ```
 
@@ -94,6 +95,7 @@ upstream(`syuilo/ai`)に対して、このフォークで追加・変更した�
 
   ```
   [keyword]: Forget: 12 forgotten of 4500 older than 30 days, 9000 remain (e.g. 東京, ずんだ, ...)
+  [keyword]: Forget(adjective): 1 forgotten of 50 older than 30 days, 120 remain
   [keyword]: Forget: skipped on the first run          機能を入れた初日だけ
   ```
 
@@ -116,7 +118,7 @@ upstream(`syuilo/ai`)に対して、このフォークで追加・変更した�
 「覚えないようにした語句」は、`keyword` モジュールのデータ(`data/memory.json`)に保存される。
 不適切語句を自動で除外するロジックは入れていないので、気づいたものはこのコマンドで消す。
 
-日付が変わったとき(忘れる処理と同じ)に、マスターへチャットで「覚えた/忘れた/いま覚えている」の個数と、使っている形態素解析を送る。
+日付が変わったとき(忘れる処理と同じ)に、マスターへチャットで名詞・形容詞それぞれの「覚えた/忘れた/いま覚えている」の個数と、使っている形態素解析を送る。
 「覚えた」には、固有名詞と普通名詞の内訳が付く(`kind` を入れる前に覚えた語は、内訳に含まれない)。
 マスターが未設定の場合や、チャットを送れなかった場合は、何もせずログに残す。
 起動時にも、使っている形態素解析をログに出す(`Morph analyzer: …`)。
@@ -177,7 +179,8 @@ upstream(`syuilo/ai`)に対して、このフォークで追加・変更した�
 
 | 機能 | 時刻 | upstream からの変更 |
 |---|---|---|
-| チャート(`chart`) | 22時台 | 23時台から変更 |
+| チャート(`chart`) | 22時台 | 23時台から変更(日次の「よく見かけた言葉」を添付) |
+| 週次・月次のよく見かけた言葉(`chart`) | 毎週日曜・毎月末日の 23時台 | 独自追加(独立ノートで投稿) |
 | 迷路(`maze`) | 20時台 | 22時台から変更 |
 | 絵文字の追加の確認(`checkCustomEmojis`) | 8時台 | 23時台から変更 |
 
