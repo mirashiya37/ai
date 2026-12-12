@@ -72,3 +72,35 @@ git diff --cached
 - **Should Fix**: エッジケースの見落とし、ドキュメント更新漏れ、保守性の懸念など
 - **Nit**: 軽微な改善提案
 - **判定**: そのままコミット／push して問題ないか、修正後に再確認すべきかを明記する
+
+## 4. 自動連携手順（Gemini → Claude CLI）
+
+Gemini（Antigravity）が実装を担当した場合、同梱スクリプト `.agents/skills/cross-review/scripts/claude-review.mjs` を使って Claude Code CLI（`claude -p`）を読み取り専用権限で直接呼び出し、`.reviews/latest.md` にレビュー結果を自動保存する。
+
+### 実行コマンド
+
+- 実装後・コミット前のクロスレビュー:
+  ```bash
+  node .agents/skills/cross-review/scripts/claude-review.mjs
+  ```
+- 修正後の再レビュー（申し送り付き）:
+  ```bash
+  node .agents/skills/cross-review/scripts/claude-review.mjs --note "前回の指摘を修正済み"
+  ```
+- Docker テスト・コミット整理後の push 前最終確認:
+  ```bash
+  node .agents/skills/cross-review/scripts/claude-review.mjs --mode final
+  ```
+- セリフ（`src/serifs.ts` など）の口調・表現チェック:
+  ```bash
+  node .agents/skills/cross-review/scripts/claude-review.mjs --mode serif
+  ```
+- 履歴も残したい場合は `--archive`、対象範囲を明示したい場合は `--target "<範囲やファイル>"` を付ける。
+
+### 自動ループの運用ルール
+
+1. **自動実行タイミング**: 実装・ビルド・型エラー件数確認・単体テストが通ったら、その結果を `--note` に添えて Gemini が自動で `claude-review.mjs` を実行し、`.reviews/latest.md` を読み取る。`src/serifs.ts` に変更がある場合は `--mode serif` も実行する。終了コードが 0 以外のときはレビュー未完了として扱い、原因を確認する（過去のレビュー結果を使わない）。
+2. **`Must Fix` / 明確な `Should Fix` の自動対応**: Gemini が自動で修正 → 再ビルド・再テスト → `claude-review.mjs` で再レビューまで回す（自動ループは最大 2 回まで。解消しない場合や設計方針の判断が必要な場合はユーザーに相談する）。
+3. **ユーザー確認を挟むポイント**:
+   - `Nit` や仕様判断を伴う提案の採否（自動で決め打ちせず、簡潔に提示して確認する）。
+   - Docker 動作確認と `--mode final` の最終確認が終わったあとの `git push`（本番反映のため必ずユーザー承認後に実行する）。

@@ -111,4 +111,6 @@ Gemini(Antigravity) と Claude を連携させて開発を進める。
   - **軽量・高速(Flash)**: コードベース内の簡単な調査、定型作業(`_v`・`docs/changelog.md` の更新、コミット・push、`gh` でのデプロイ確認、軽微な修正)。
 - **Claude**: 実装差分(`git diff` や直近コミット)のクロスレビュー、および藍のセリフ(`src/serifs.ts` など)の表現・口調調整を担当する。
 - **クロスレビュー**: コミットや push の前に、実装担当とは別モデルで `.agents/skills/cross-review/SKILL.md` の観点に沿ってレビューする。レビュー結果の受け渡しには `.reviews/`(Git 管理外、既定は `.reviews/latest.md`)を使う。
+  - Gemini が実装した場合は、`.agents/skills/cross-review/scripts/claude-review.mjs` で Claude CLI を読み取り専用で自動呼び出しし、`.reviews/latest.md` に保存する(`--mode review` / `final` / `serif`)。
+  - `Must Fix` と明確な `Should Fix` は Gemini が自動で修正・再テスト・再レビューまで回し(最大2回)、仕様判断(`Nit` の採否など)と Docker テスト後の最終 `push` のみユーザーに確認する。
 - **同時編集しない**: 同じファイルを両方で同時に編集せず、`git diff` やコミットを区切りにして引き継ぐ。大きな改修は作業ブランチを切って進める。
