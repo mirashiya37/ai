@@ -29,6 +29,7 @@ import FollowModule from './modules/follow/index.js';
 import ValentineModule from './modules/valentine/index.js';
 import MazeModule from './modules/maze/index.js';
 import ChartModule from './modules/chart/index.js';
+import TrendModule from './modules/trend/index.js';
 import SleepReportModule from './modules/sleep-report/index.js';
 import NotingModule from './modules/noting/index.js';
 import PollModule from './modules/poll/index.js';
@@ -97,6 +98,7 @@ promiseRetry(retry => {
 		new ValentineModule(),
 		new MazeModule(),
 		new ChartModule(),
+		new TrendModule(),
 		new SleepReportModule(),
 		new NotingModule(),
 		new PollModule(),

@@ -6,7 +6,7 @@ import Message from '@/message.js';
 import config from '@/config.js';
 import serifs from '@/serifs.js';
 import { sudachi } from './sudachi.js';
-import { adjectiveBaseOf, isExcludedAdjective, isLearnableToken, kindOf, trendKeywordsOf } from './token-filter.js';
+import { adjectiveBaseOf, isExcludedAdjective, isLearnableToken, kindOf } from './token-filter.js';
 import { pickCandidate, resolveProperRate } from './pick-candidate.js';
 import { nextLearnDelay } from './learn-interval.js';
 import { stripMfm } from './strip-mfm.js';
@@ -14,7 +14,6 @@ import { isBotNote } from './note-filter.js';
 import getDate from '@/utils/get-date.js';
 import { isMaster } from '@/utils/is-master.js';
 import { notifyMaster } from '@/utils/notify-master.js';
-import { countKeywords } from '@/utils/keyword-trend.js';
 
 /** 覚えてから忘れ始めるまでの日数 */
 const FORGET_AFTER_DAYS = 30;
@@ -281,7 +280,7 @@ export default class extends Module {
 			note.visibility == "public" &&
 			note.cw == null);
 
-		// Bot の投稿は、学習にも「今日よく見かけた言葉」にも使わない(note-filter.ts)
+		// Bot の投稿は学習に使わない(note-filter.ts)
 		const interestedNotes = publicNotes.filter(note => !isBotNote(note));
 		const botNoteCount = publicNotes.length - interestedNotes.length;
 
@@ -293,7 +292,6 @@ export default class extends Module {
 		const keywords: { token: string[]; noteId: string; userId: string }[] = [];
 		const adjectives: string[] = [];
 		const ignored = new Set(this.getIgnored());
-		const trendNotes: { id: string; keywords: string[] }[] = [];
 
 		// MFM の記法や URL、絵文字の名前(「meow」「https」など)が、固有名詞と判定されてしまうので、解析の前に取り除く(strip-mfm.ts)
 		const texts: string[] = interestedNotes.map(note => stripMfm(note.text));
@@ -307,7 +305,6 @@ export default class extends Module {
 			for (const token of keywordsInThisNote) {
 				keywords.push({ token, noteId: note.id, userId: note.userId });
 			}
-			trendNotes.push({ id: note.id, keywords: trendKeywordsOf(keywordsInThisNote) });
 			for (const token of tokens) {
 				const adj = adjectiveBaseOf(token, ignored);
 				if (adj != null) adjectives.push(adj);
@@ -316,10 +313,6 @@ export default class extends Module {
 
 		// 同じ解析結果を使って、イ形容詞も裏で1語覚える(投稿はしない)
 		this.learnAdjective(adjectives);
-
-		// 「今日よく見かけた言葉」(チャートの投稿に添える)のために数える。
-		// チャートが無効だと数がリセットされず増え続けるので、そのときは数えない
-		if (config.chartEnabled !== false) countKeywords(this.ai, trendNotes);
 
 		// 学習したかどうかが投稿以外に分からないので、毎回の経過をログに残す。
 		// すでに覚えている語を選ぶと、その回は何も起きないので、まだ覚えていない語の中から選ぶ
