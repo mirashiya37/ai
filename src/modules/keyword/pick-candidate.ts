@@ -14,20 +14,25 @@ export function resolveProperRate(value: unknown): number {
  * 覚える語を1つ選ぶ。
  * まず、固有名詞と普通名詞のどちらから選ぶかを、properRate の確率で決める(選んだほうに候補がなければ、もう一方から選ぶ)。
  * そのあと、選んだ側の中から、長い語が選ばれやすいように選ぶ。
- * @param candidates まだ覚えていない語のトークン(同じ語が複数あってもよい)
+ * @param candidates まだ覚えていない語のトークン(または `{ token }` を持つ候補。同じ語が複数あってもよい)
  * @param random 0以上1未満の乱数
  */
-export function pickCandidate(candidates: string[][], properRate: number, random: () => number = Math.random): string[] | undefined {
-	const proper: string[][] = [];
-	const common: string[][] = [];
-	for (const token of candidates) {
-		if (kindOf(token) === 'proper') proper.push(token);
-		else common.push(token);
+export function pickCandidate<T extends string[] | { token: string[] }>(
+	candidates: T[],
+	properRate: number,
+	random: () => number = Math.random
+): T | undefined {
+	const tokenOf = (candidate: T): string[] => Array.isArray(candidate) ? candidate : candidate.token;
+	const proper: T[] = [];
+	const common: T[] = [];
+	for (const candidate of candidates) {
+		if (kindOf(tokenOf(candidate)) === 'proper') proper.push(candidate);
+		else common.push(candidate);
 	}
 
 	const pool = choosePool(proper, common, properRate, random);
 	if (pool.length === 0) return undefined;
 
 	const rnd = Math.floor((1 - Math.sqrt(random())) * pool.length);
-	return pool.sort((a, b) => a[0].length < b[0].length ? 1 : -1)[rnd];
+	return pool.sort((a, b) => tokenOf(a)[0].length < tokenOf(b)[0].length ? 1 : -1)[rnd];
 }

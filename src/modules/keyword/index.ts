@@ -21,6 +21,9 @@ const FORGET_AFTER_DAYS = 30;
 /** 忘れ始めてから、1日ごとに忘れる確率 */
 const FORGET_RATE = 0.05;
 
+/** 語句を覚えたときに、学習元のノートへ付けるリアクション */
+export const LEARNED_REACTION = ':ablobcatpnd_techo:';
+
 function kanaToHira(str: string) {
 	return str.replace(/[\u30a1-\u30f6]/g, match => {
 		const chr = match.charCodeAt(0) - 0x60;
@@ -239,6 +242,20 @@ export default class extends Module {
 		this.log(`Learned(adjective): "${picked}"`);
 	}
 
+	/**
+	 * 学習元のノートへリアクションを付ける(失敗してもログだけ残し、投稿には影響させない)
+	 */
+	private async reactToLearnedNote(noteId: string) {
+		try {
+			await this.ai.api('notes/reactions/create', {
+				noteId,
+				reaction: LEARNED_REACTION
+			});
+		} catch (e) {
+			this.log(`Failed to react to note ${noteId}: ${e}`);
+		}
+	}
+
 	@bindThis
 	private async learn() {
 		const tl: any = await this.ai.api('notes/global-timeline', {
@@ -260,7 +277,7 @@ export default class extends Module {
 			return;
 		}
 
-		let keywords: string[][] = [];
+		const keywords: { token: string[]; noteId: string }[] = [];
 		const adjectives: string[] = [];
 		const ignored = new Set(this.getIgnored());
 		const trendNotes: { id: string; keywords: string[] }[] = [];
@@ -274,7 +291,9 @@ export default class extends Module {
 			const tokens = tokensOfNotes[i];
 			// 人名(姓・名)と一般的すぎる普通名詞は覚えない(token-filter.ts)
 			const keywordsInThisNote = tokens.filter(token => isLearnableToken(token, ignored));
-			keywords = keywords.concat(keywordsInThisNote);
+			for (const token of keywordsInThisNote) {
+				keywords.push({ token, noteId: note.id });
+			}
 			trendNotes.push({ id: note.id, keywords: trendKeywordsOf(keywordsInThisNote) });
 			for (const token of tokens) {
 				const adj = adjectiveBaseOf(token, ignored);
@@ -296,23 +315,24 @@ export default class extends Module {
 		const newKeywords = new Set<string>();
 		const newProper = new Set<string>();
 		const newCommon = new Set<string>();
-		const candidates: string[][] = [];
+		const candidates: { token: string[]; noteId: string }[] = [];
 
-		for (const token of keywords) {
-			const word = token[0];
+		for (const candidate of keywords) {
+			const word = candidate.token[0];
 			uniqueKeywords.add(word);
 			if (learned.has(word)) continue;
 			newKeywords.add(word);
-			candidates.push(token);
-			const kind = kindOf(token);
+			candidates.push(candidate);
+			const kind = kindOf(candidate.token);
 			if (kind === 'proper') newProper.add(word);
 			else if (kind === 'common') newCommon.add(word);
 		}
 
 		this.log(`Learn: ${interestedNotes.length} notes (${botNoteCount} bot notes skipped), ${uniqueKeywords.size} keywords (${newKeywords.size} not yet learned: ${newProper.size} proper, ${newCommon.size} common)`);
 
-		const keyword = pickCandidate(candidates, resolveProperRate(config.keywordProperRate));
-		if (keyword == null) return;
+		const picked = pickCandidate(candidates, resolveProperRate(config.keywordProperRate));
+		if (picked == null) return;
+		const { token: keyword, noteId } = picked;
 
 		const exist = this.learnedKeywords.findOne({
 			keyword: keyword[0]
@@ -337,8 +357,10 @@ export default class extends Module {
 
 		this.log(`Learned: "${keyword[0]}" (${kindOf(keyword)})`);
 
-		this.ai.post({
+		await this.ai.post({
 			text: text
 		});
+
+		await this.reactToLearnedNote(noteId);
 	}
 }

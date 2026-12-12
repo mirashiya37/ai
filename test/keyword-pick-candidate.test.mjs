@@ -55,3 +55,26 @@ test('resolveProperRate は 0〜1 の数(文字列も可)だけを受け、そ�
 	for (const [value, expected] of [[0.6, 0.6], ['0.7', 0.7], [0, 0], [1, 1]]) assert.equal(resolveProperRate(value), expected);
 	for (const value of [1.5, -0.1, 'abc', '', undefined, null, NaN]) assert.equal(resolveProperRate(value), DEFAULT_PROPER_RATE);
 });
+
+test('{ token, noteId } 形式の候補を渡したとき、選ばれたトークン元のオブジェクトがそのまま返る', () => {
+	const wrapped = [
+		{ token: proper('ずんだもん'), noteId: 'note-1' },
+		{ token: proper('ずんだもん'), noteId: 'note-2' },
+		{ token: common('武勇伝'), noteId: 'note-3' },
+	];
+	const before = JSON.stringify(wrapped);
+
+	// 同じ語でも異なるノート由来なら、乱数に応じてそれぞれの候補オブジェクトが返る
+	const firstProper = pickCandidate(wrapped, 1, () => 0.99);
+	const secondProper = pickCandidate(wrapped, 1, () => 0.01);
+	assert.ok(firstProper === wrapped[0] || firstProper === wrapped[1]);
+	assert.ok(secondProper === wrapped[0] || secondProper === wrapped[1]);
+	assert.notEqual(firstProper, secondProper);
+	assert.deepEqual(new Set([firstProper.noteId, secondProper.noteId]), new Set(['note-1', 'note-2']));
+
+	const pickedCommon = pickCandidate(wrapped, 0, () => 0.5);
+	assert.equal(pickedCommon, wrapped[2]);
+	assert.equal(pickedCommon.noteId, 'note-3');
+
+	assert.equal(JSON.stringify(wrapped), before);
+});
