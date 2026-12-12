@@ -75,4 +75,15 @@ test('ランキング画像(1280x768 PNG)を1件・10件・同率・長い語句
 
 	const empty = renderRanking([]);
 	assert.deepEqual(pngDimensions(empty), { width: 1280, height: 768 });
+
+	// カスタムタイトル・4桁件数でも 1280x768 PNG を生成できる
+	const large = renderRanking([
+		{ keyword: 'YouTube', count: 1234 },
+		{ keyword: 'Claude', count: 567 },
+	], '12月によく見かけた言葉');
+	assert.deepEqual(pngDimensions(large), { width: 1280, height: 768 });
+	assert.equal(
+		formatRankingAlt([{ keyword: 'YouTube', count: 1234 }], '今週よく見かけた言葉'),
+		'今週よく見かけた言葉: 1. YouTube(1234件)'
+	);
 });

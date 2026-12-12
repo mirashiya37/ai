@@ -6,7 +6,12 @@ import { renderChart } from './render-chart.js';
 import { formatRankingAlt, renderRanking } from './render-ranking.js';
 import { items } from '@/vocabulary.js';
 import config from '@/config.js';
-import { takeTrendWithCount } from '@/utils/keyword-trend.js';
+import { takeTrendWithCount, type TrendEntry } from '@/utils/keyword-trend.js';
+import { neutralizeMfm } from '@/utils/neutralize-mfm.js';
+
+export function isLastDayOfMonth(date: Date): boolean {
+	return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate() === date.getDate();
+}
 
 export default class extends Module {
 	public readonly name = 'chart';
@@ -23,10 +28,33 @@ export default class extends Module {
 		};
 	}
 
+	private async uploadRanking(trend: TrendEntry[], title: string, filename: string): Promise<any> {
+		this.log(`Trend ranking rendering (${filename})...`);
+		const rankingImg = renderRanking(trend, title);
+		const rankingFile: any = await this.ai.upload(rankingImg, {
+			filename,
+			contentType: 'image/png'
+		});
+		try {
+			await this.ai.api('drive/files/update', {
+				fileId: rankingFile.id,
+				comment: formatRankingAlt(trend, title)
+			});
+		} catch (e) {
+			this.log(`Failed to set alt text for trend ranking: ${e}`);
+		}
+		return rankingFile;
+	}
+
 	@bindThis
 	private async post() {
 		const now = new Date();
-		if (now.getHours() !== 22) return;
+		const hour = now.getHours();
+		if (hour === 23) {
+			await this.postPeriodicTrends(now);
+			return;
+		}
+		if (hour !== 22) return;
 		const date = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
 		const data = this.getData();
 		if (data.lastPosted == date) return;
@@ -38,24 +66,11 @@ export default class extends Module {
 		const fileIds = [file.id];
 
 		// 前回の投稿から今回までに、タイムラインでよく見かけた言葉をランキング画像で添える
-		const trend = takeTrendWithCount(this.ai, 10);
+		const trend = takeTrendWithCount(this.ai, 10, 2, 'daily');
 		let trendText = '';
 		if (trend.length > 0) {
 			try {
-				this.log('Trend ranking rendering...');
-				const rankingImg = renderRanking(trend);
-				const rankingFile: any = await this.ai.upload(rankingImg, {
-					filename: 'trend-ranking.png',
-					contentType: 'image/png'
-				});
-				try {
-					await this.ai.api('drive/files/update', {
-						fileId: rankingFile.id,
-						comment: formatRankingAlt(trend)
-					});
-				} catch (e) {
-					this.log(`Failed to set alt text for trend ranking: ${e}`);
-				}
+				const rankingFile = await this.uploadRanking(trend, '今日よく見かけた言葉', 'trend-ranking.png');
 				fileIds.push(rankingFile.id);
 			} catch (e) {
 				this.log(`Failed to upload trend ranking: ${e}`);
@@ -68,6 +83,63 @@ export default class extends Module {
 			text: serifs.chart.post + trendText,
 			fileIds
 		});
+	}
+
+	private async postPeriodicTrends(now: Date) {
+		const date = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+		const data = this.getData();
+
+		// 毎週日曜 23時台: 週次ランキング
+		if (now.getDay() === 0 && data.lastWeeklyPosted !== date) {
+			data.lastWeeklyPosted = date;
+			this.setData(data);
+
+			const trend = takeTrendWithCount(this.ai, 10, 2, 'weekly');
+			if (trend.length > 0) {
+				await this.postTrendNote(
+					trend,
+					'今週よく見かけた言葉',
+					'trend-ranking-weekly.png',
+					serifs.chart.weeklyTrend,
+					serifs.chart.weeklyTrendFallback(trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)))
+				);
+			}
+		}
+
+		// 毎月末日 23時台: 月次ランキング
+		const monthKey = `${now.getFullYear()}-${now.getMonth()}`;
+		if (isLastDayOfMonth(now) && data.lastMonthlyPosted !== monthKey) {
+			data.lastMonthlyPosted = monthKey;
+			this.setData(data);
+
+			const trend = takeTrendWithCount(this.ai, 10, 2, 'monthly');
+			if (trend.length > 0) {
+				const month = now.getMonth() + 1;
+				await this.postTrendNote(
+					trend,
+					`${month}月によく見かけた言葉`,
+					'trend-ranking-monthly.png',
+					serifs.chart.monthlyTrend(month),
+					serifs.chart.monthlyTrendFallback(month, trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)))
+				);
+			}
+		}
+	}
+
+	private async postTrendNote(trend: TrendEntry[], title: string, filename: string, text: string, fallbackText: string) {
+		try {
+			const rankingFile = await this.uploadRanking(trend, title, filename);
+			this.log(`Posting trend ranking (${filename})...`);
+			this.ai.post({
+				text,
+				fileIds: [rankingFile.id]
+			});
+		} catch (e) {
+			this.log(`Failed to upload trend ranking (${filename}): ${e}`);
+			this.ai.post({
+				text: fallbackText
+			});
+		}
 	}
 
 	@bindThis

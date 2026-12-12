@@ -135,3 +135,81 @@ test('takeTrendWithCount は件数付きで最大10件まで多い順に返し�
 	assert.deepEqual(res[9], { keyword: 'A10', count: 3 });
 	assert.deepEqual(takeTrendWithCount(ai), []);
 });
+
+test('daily / weekly / monthly がそれぞれ独立してカウント・リセットされる', () => {
+	const ai = makeAi();
+	countKeywords(ai, [
+		{ id: 'd1-1', keywords: ['東京', '大阪'] },
+		{ id: 'd1-2', keywords: ['東京', 'YouTube'] },
+	]);
+
+	// 1日目の日次リセット
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'daily'), [
+		{ keyword: '東京', count: 2 },
+	]);
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'daily'), []);
+
+	// 2日目の投稿を追加
+	countKeywords(ai, [
+		{ id: 'd2-1', keywords: ['大阪', 'youtube'] },
+		{ id: 'd2-2', keywords: ['大阪'] },
+	]);
+
+	// 2日目の日次は大阪のみ
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'daily'), [
+		{ keyword: '大阪', count: 2 },
+	]);
+
+	// 週次は1日目+2日目の合算(大阪=3, 東京=2, YouTube=2)
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'weekly'), [
+		{ keyword: '大阪', count: 3 },
+		{ keyword: 'YouTube', count: 2 },
+		{ keyword: '東京', count: 2 },
+	]);
+	// 週次リセット後は空
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'weekly'), []);
+
+	// 翌週の投稿を追加
+	countKeywords(ai, [
+		{ id: 'w2-1', keywords: ['東京'] },
+		{ id: 'w2-2', keywords: ['東京'] },
+	]);
+
+	// 月次は1週目+2週目の合算が残っている(東京=4, 大阪=3, YouTube=2)
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'monthly'), [
+		{ keyword: '東京', count: 4 },
+		{ keyword: '大阪', count: 3 },
+		{ keyword: 'YouTube', count: 2 },
+	]);
+	// 月次リセット後は空だが、2週目の週次バケットはまだ残っている
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'monthly'), []);
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'weekly'), [
+		{ keyword: '東京', count: 2 },
+	]);
+});
+
+test('旧形式データ(weekly/monthly 無し)が残っていても壊れずに週次・月次を加算できる', () => {
+	const ai = makeAi();
+	const col = ai.getCollection('_keyword_trend');
+	col.insertOne({
+		counts: { 東京: 2 },
+		variants: { 東京: { 東京: 2 } },
+		seenNoteIds: ['old1', 'old2'],
+	});
+
+	countKeywords(ai, [
+		{ id: 'new1', keywords: ['大阪'] },
+		{ id: 'new2', keywords: ['大阪'] },
+	]);
+
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'daily'), [
+		{ keyword: '大阪', count: 2 },
+		{ keyword: '東京', count: 2 },
+	]);
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'weekly'), [
+		{ keyword: '大阪', count: 2 },
+	]);
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'monthly'), [
+		{ keyword: '大阪', count: 2 },
+	]);
+});

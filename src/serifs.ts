@@ -562,7 +562,11 @@ export default {
 	chart: {
 		post: 'miyarakeyの1日あたりの合計投稿数の推移です！', // 文言変更
 		foryou: '描きました！',
-		trend: (keywords: string[]) => `今日よく見かけた言葉は「${keywords.join('」「')}」でした！`
+		trend: (keywords: string[]) => `今日よく見かけた言葉は「${keywords.join('」「')}」でした！`,
+		weeklyTrend: '今週タイムラインでよく見かけた言葉をまとめてみました！',
+		weeklyTrendFallback: (keywords: string[]) => `今週よく見かけた言葉は「${keywords.join('」「')}」でした！`,
+		monthlyTrend: (month: number) => `${month}月にタイムラインでよく見かけた言葉をまとめてみました！`,
+		monthlyTrendFallback: (month: number, keywords: string[]) => `${month}月によく見かけた言葉は「${keywords.join('」「')}」でした！`
 	},
 
 	checkCustomEmojis: {

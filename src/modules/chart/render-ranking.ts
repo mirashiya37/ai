@@ -141,11 +141,13 @@ export function renderRanking(items: TrendEntry[], title = '今日よく見か�
 	const labelMaxWidth = 310;
 	const barX = labelX + labelMaxWidth + 24;
 	const countRightX = WIDTH - MARGIN_X;
-	const barMaxWidth = countRightX - 96 - barX;
 	const maxCount = Math.max(1, ...ranked.map(item => item.count));
 
 	ctx.font = `${fontSize}px ${fontFamily}`;
 	ctx.textBaseline = 'middle';
+
+	const countAreaWidth = Math.max(96, Math.ceil(ctx.measureText(`${maxCount}件`).width) + 20);
+	const barMaxWidth = countRightX - countAreaWidth - barX;
 
 	for (let i = 0; i < ranked.length; i++) {
 		const item = ranked[i];
