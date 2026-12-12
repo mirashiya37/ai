@@ -1,8 +1,19 @@
 // 「今日よく見かけた言葉」の集計(src/utils/keyword-trend.ts)
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import loki from 'lokijs';
-import { countKeywords, peekTrendWithCount, restoreTrendSnapshot, takeTrendSnapshot, takeTrendWithCount } from '../built/utils/keyword-trend.js';
+import {
+	countKeywords,
+	getLastTrendNoteId,
+	peekTrendWithCount,
+	restoreTrendSnapshot,
+	setLastTrendNoteId,
+	takeTrendSnapshot,
+	takeTrendWithCount,
+} from '../built/utils/keyword-trend.js';
 
 function makeAi() {
 	const db = new loki('test.json');
@@ -293,4 +304,140 @@ test('takeTrendSnapshot は取り出しと同時にリセットし、restoreTren
 		{ keyword: '東京', count: 2 },
 		{ keyword: '福岡', count: 1 },
 	]);
+});
+
+test('1収集周期(1回の countKeywords)につき同一ユーザー・同一語句は1回までしか数えない', () => {
+	const ai = makeAi();
+
+	// 1周期目: user1 が東京を3連投(全角・半角含む)しても1回。別語(大阪)や別ユーザー(user2)は数える
+	countKeywords(ai, [
+		{ id: 'n1', userId: 'user1', keywords: ['東京', 'Misskey'] },
+		{ id: 'n2', userId: 'user1', keywords: ['東京', 'Ｍｉｓｓｋｅｙ', '大阪'] },
+		{ id: 'n3', userId: 'user1', keywords: ['東京'] },
+		{ id: 'n4', userId: 'user2', keywords: ['東京'] },
+	]);
+
+	// 東京=2(user1+user2), Misskey=1(user1のみ), 大阪=1(user1のみ)
+	assert.deepEqual(peekTrendWithCount(ai, 10, 1, 'daily'), [
+		{ keyword: '東京', count: 2 },
+		{ keyword: '大阪', count: 1 },
+		{ keyword: 'Misskey', count: 1 },
+	]);
+
+	// 2周期目(別の呼び出し): user1 が再び言ったら加算される
+	countKeywords(ai, [
+		{ id: 'n5', userId: 'user1', keywords: ['Misskey'] },
+	]);
+	assert.deepEqual(takeTrendWithCount(ai, 10, 2, 'daily'), [
+		{ keyword: '東京', count: 2 },
+		{ keyword: 'Misskey', count: 2 },
+	]);
+});
+
+test('表記が1種類だけの間は variants を文字列で保持し、2種類目が出たときだけマップへ昇格する', () => {
+	const ai = makeAi();
+	countKeywords(ai, [
+		{ id: 'n1', keywords: ['東京', 'Misskey'] },
+		{ id: 'n2', keywords: ['東京', 'Misskey'] },
+	]);
+
+	const doc = ai.getCollection('_keyword_trend').findOne({});
+	assert.equal(doc.variants['東京'], '東京');
+	assert.equal(doc.variants['misskey'], 'Misskey');
+
+	// 2種類目の表記が出るとマップへ昇格し、これまでの件数(2)も引き継がれる
+	countKeywords(ai, [
+		{ id: 'n3', keywords: ['misskey'] },
+	]);
+	assert.deepEqual(doc.variants['misskey'], { Misskey: 2, misskey: 1 });
+	assert.equal(doc.variants['東京'], '東京');
+	assert.deepEqual(takeTrendWithCount(ai), [
+		{ keyword: 'Misskey', count: 3 },
+		{ keyword: '東京', count: 2 },
+	]);
+});
+
+test('trend.json へ永続化・再読み込みでき、初回は旧 _keyword_trend から自動移行して旧データを削除する', () => {
+	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-trend-test-'));
+	const trendFile = path.join(tmpDir, 'trend.json');
+	try {
+		// 旧 memory.json の _keyword_trend にデータがある状態を模擬
+		const db1 = new loki('memory.json');
+		const oldCol = db1.addCollection('_keyword_trend');
+		oldCol.insertOne({
+			counts: { 東京: 2 },
+			variants: { 東京: { 東京: 2 } },
+			weekly: { counts: { 東京: 2 }, variants: { 東京: { 東京: 2 } } },
+			monthly: { counts: { 東京: 2 }, variants: { 東京: { 東京: 2 } } },
+			seenNoteIds: ['old1', 'old2'],
+		});
+		const ai1 = {
+			trendFilePath: trendFile,
+			getCollection(name) {
+				return db1.getCollection(name) ?? db1.addCollection(name);
+			},
+		};
+
+		// 読み込むと trend.json へ移行され、旧コレクションからは削除される
+		assert.deepEqual(peekTrendWithCount(ai1), [{ keyword: '東京', count: 2 }]);
+		assert.equal(oldCol.count(), 0);
+		assert.equal(fs.existsSync(trendFile), true);
+
+		// 新規追記と lastNoteId 保存
+		countKeywords(ai1, [
+			{ id: 'new1', userId: 'u1', keywords: ['大阪'] },
+			{ id: 'new2', userId: 'u2', keywords: ['大阪'] },
+		]);
+		setLastTrendNoteId(ai1, 'new2');
+
+		// 別インスタンスで trend.json から再読み込みしても引き継がれる
+		const db2 = new loki('memory2.json');
+		const ai2 = {
+			trendFilePath: trendFile,
+			getCollection(name) {
+				return db2.getCollection(name) ?? db2.addCollection(name);
+			},
+		};
+		assert.equal(getLastTrendNoteId(ai2), 'new2');
+		assert.deepEqual(takeTrendWithCount(ai2), [
+			{ keyword: '大阪', count: 2 },
+			{ keyword: '東京', count: 2 },
+		]);
+	} finally {
+		fs.rmSync(tmpDir, { recursive: true, force: true });
+	}
+});
+
+test('壊れた trend.json は .broken-* へ退避してログを出し、test.memory.json は test.trend.json に分離される', () => {
+	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-trend-broken-'));
+	const testMemFile = path.join(tmpDir, 'test.memory.json');
+	const testTrendFile = path.join(tmpDir, 'test.trend.json');
+	try {
+		// 壊れた JSON を置いておく
+		fs.writeFileSync(testTrendFile, '{ broken json', 'utf8');
+		const logs = [];
+		const db = new loki(testMemFile);
+		const ai = {
+			db,
+			log(msg) { logs.push(msg); },
+			getCollection(name) {
+				return db.getCollection(name) ?? db.addCollection(name);
+			},
+		};
+
+		// 読み込みに失敗しても落ちず、壊れたファイルが退避され、test.trend.json に新規保存される
+		assert.deepEqual(peekTrendWithCount(ai), []);
+		const brokenFiles = fs.readdirSync(tmpDir).filter(f => f.startsWith('test.trend.json.broken-'));
+		assert.equal(brokenFiles.length, 1);
+		assert.equal(logs.some(m => m.includes('Failed to load')), true);
+
+		countKeywords(ai, [
+			{ id: 'n1', keywords: ['東京'] },
+			{ id: 'n2', keywords: ['東京'] },
+		]);
+		assert.equal(fs.existsSync(testTrendFile), true);
+		assert.equal(fs.existsSync(path.join(tmpDir, 'trend.json')), false);
+	} finally {
+		fs.rmSync(tmpDir, { recursive: true, force: true });
+	}
 });
