@@ -3,6 +3,14 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk6.7.0
+
+機能追加
+
+- よく見かけた言葉のランキング集計対象に、3文字以上の普通名詞・一般(英数字のみ・ひらがなのみ除く)と、3〜15文字のカタカナ未登録名詞(OOV)を追加した([features.md](features.md))。
+  - 反映時点で集計済みの週次・月次データには、変更前の基準(固有名詞のみ)の件数がそのまま残る。
+- 学習に影響させずにランキング集計だけから語句を除外できる設定 `trendIgnoredKeywords` を `config.json` に追加し、`/forget` とあわせて NFKC・大文字小文字をそろえて照合するようにした([config.md](config.md))。
+
 ## 2.0.1-mk6.6.0
 
 機能追加
