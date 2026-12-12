@@ -1,5 +1,6 @@
 // トークンは MeCab(IPADIC)と同じ並び: [表層形, 品詞, 品詞細分類1, 品詞細分類2, 品詞細分類3, 活用型, 活用形, 原形, 読み]
 import { katakanaToHiragana } from '@/utils/japanese.js';
+import { normalizeKeyword } from '@/utils/keyword-trend.js';
 
 export type KeywordKind = 'proper' | 'common';
 
@@ -76,16 +77,22 @@ export function adjectiveBaseOf(token: string[], ignored: ReadonlySet<string>): 
 }
 
 /**
+ * 固有名詞のうち、覚えてよいもの(人名の姓・名を除き、読みがあるもの)。
+ * キャラクター名など辞書にフルネームで載っている名前(一般)は対象にする。
+ */
+export function isLearnableProperNoun(token: string[]): boolean {
+	return token[2] === '固有名詞' && (token[3] !== '人名' || token[4] === '一般') && token[8] != null;
+}
+
+/**
  * 覚えてよい語か。
- * - 固有名詞。人名は、名字・名前(姓・名)だけを除く。キャラクター名など辞書にフルネームで載っている名前(一般)は覚える
+ * - 固有名詞(isLearnableProperNoun)
  * - 普通名詞は、一般的すぎる語を除いた一部だけ(isLearnableCommonNoun)
- * - 読みがある
  * - /forget で覚えないようにした語ではない
  * @param ignored 覚えないようにした語句
  */
 export function isLearnableToken(token: string[], ignored: ReadonlySet<string>): boolean {
-	const isProperNoun = token[2] === '固有名詞' && (token[3] !== '人名' || token[4] === '一般');
-	return (isProperNoun || isLearnableCommonNoun(token)) && token[8] != null && !ignored.has(token[0]);
+	return (isLearnableProperNoun(token) || isLearnableCommonNoun(token)) && !ignored.has(token[0]);
 }
 
 /** 解析結果のトークンが、固有名詞か普通名詞か(isLearnableToken で選んだトークンだけを渡す) */
@@ -93,12 +100,64 @@ export function kindOf(token: string[]): KeywordKind {
 	return token[2] === '固有名詞' ? 'proper' : 'common';
 }
 
-/** 「今日よく見かけた言葉」に数える語の、最小の文字数 */
-const TREND_KEYWORD_MIN_LENGTH = 2;
+/** 「よく見かけた言葉」に数える語の文字数条件 */
+const TREND_PROPER_MIN_LENGTH = 2;
+const TREND_OOV_KATAKANA_MIN_LENGTH = 3;
+const TREND_OOV_KATAKANA_MAX_LENGTH = 15;
+const KATAKANA_OOV_PATTERN = /^[ァ-ヶー・]+$/;
+const KATAKANA_CHAR_GLOBAL = /[ァ-ヶ]/g;
+const SAME_CHAR_REPEAT = /^(.)\1+$/;
+const EMPTY_IGNORED: ReadonlySet<string> = new Set();
 
-/** 「今日よく見かけた言葉」に数える語。2文字以上の固有名詞だけにする(普通名詞や1文字の語は上位に混ざりやすいので数えない) */
-export function trendKeywordsOf(tokens: string[][]): string[] {
-	return tokens
-		.filter(token => kindOf(token) === 'proper' && token[0].length >= TREND_KEYWORD_MIN_LENGTH)
-		.map(token => token[0]);
+/** 除外語リストを、集計キーと同じ正規化(NFKC・小文字)の Set に変換する */
+export function normalizeIgnoredKeywords(words: Iterable<string>): Set<string> {
+	const set = new Set<string>();
+	for (const w of words) {
+		const trimmed = w.trim();
+		if (trimmed.length > 0) set.add(normalizeKeyword(trimmed));
+	}
+	return set;
+}
+
+/**
+ * 辞書に未登録(OOV)の名詞のうち、トレンド集計に含めてよいカタカナ語か。
+ * 新しい作品名・キャラ名・界隈ワードを拾うため、NFKC 正規化後に 3〜15 文字のカタカナ名詞
+ * (カタカナ2文字以上、同一文字の連続を除く)を許可する。
+ */
+export function isTrendOovKatakanaNoun(token: string[]): boolean {
+	if (token[8] != null) return false;
+	const isNoun = token[1] === '名詞'
+		&& (token[2] === '一般' || token[2] === '固有名詞' || (token[2] === '普通名詞' && token[3] === '一般'));
+	if (!isNoun) return false;
+
+	const normalized = token[0].normalize('NFKC');
+	if (normalized.length < TREND_OOV_KATAKANA_MIN_LENGTH || normalized.length > TREND_OOV_KATAKANA_MAX_LENGTH) {
+		return false;
+	}
+	if (!KATAKANA_OOV_PATTERN.test(normalized) || SAME_CHAR_REPEAT.test(normalized)) {
+		return false;
+	}
+	return (normalized.match(KATAKANA_CHAR_GLOBAL)?.length ?? 0) >= 2;
+}
+
+/**
+ * 「よく見かけた言葉」に数える語を取り出す(形態素解析のトークン配列をそのまま渡す)。
+ * - 2文字以上の固有名詞(isLearnableProperNoun)
+ * - 3文字以上の普通名詞・一般(isLearnableCommonNoun)
+ * - 3〜15文字のカタカナ未登録名詞(isTrendOovKatakanaNoun)
+ * - normalizedIgnored には normalizeIgnoredKeywords() 済みの Set を渡す
+ */
+export function trendKeywordsOf(tokens: string[][], normalizedIgnored: ReadonlySet<string> = EMPTY_IGNORED): string[] {
+	const results: string[] = [];
+	for (const token of tokens) {
+		const surface = token[0];
+		if (!surface) continue;
+
+		const isProper = isLearnableProperNoun(token) && surface.length >= TREND_PROPER_MIN_LENGTH;
+		if (!isProper && !isLearnableCommonNoun(token) && !isTrendOovKatakanaNoun(token)) continue;
+		if (normalizedIgnored.size > 0 && normalizedIgnored.has(normalizeKeyword(surface))) continue;
+
+		results.push(surface);
+	}
+	return results;
 }

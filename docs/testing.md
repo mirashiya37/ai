@@ -38,7 +38,7 @@
 |---|---|---|
 | `keyword-pick-candidate.test.mjs` | 学習: 覚える語の選び方(`pick-candidate.ts`) | 固有名詞の割合が設定どおりになる、片方が空のときの切り替え、長い語の優先、`keywordProperRate` の解釈、`{ token, noteId }` 候補の保持 |
 | `keyword-learn-reaction.test.mjs` | 学習: 学習元ノートへのリアクション(`keyword` モジュール) | フォロー中ユーザーの学習元ノートへ `:ablobcatpnd_techo:` でリアクションを送る、未フォロー時は送らない、失敗時も例外を投げずログに残す、投稿後のリアクション実行(要 config.json。`learn()` 結合は sudachipy が必要) |
-| `keyword-token-filter.test.mjs` | 学習: 覚える語の判定と分類(`token-filter.ts`) | 人名は姓・名だけ除く、普通名詞の条件、読みが無い語と `/forget` した語の除外、固有名詞と普通名詞の見分け、「今日よく見かけた言葉」は2文字以上の固有名詞だけ |
+| `keyword-token-filter.test.mjs` | 学習: 覚える語の判定と分類(`token-filter.ts`) | 人名は姓・名だけ除く、普通名詞の条件、読みが無い語と `/forget` した語の除外、固有名詞と普通名詞の見分け、「よく見かけた言葉」の対象(2文字以上の固有名詞・3文字以上の普通名詞一般・3〜15文字のカタカナ未登録名詞・NFKC除外照合) |
 | `keyword-morph.test.mjs` | 学習: Sudachi の形態素解析(`sudachi.ts`) | 本物の Sudachi で解析し、テキストごとに IPADIC 形式のトークンを返す、覚える語の判定(固有名詞・人名の姓・普通名詞)、空配列時は Sudachi プロセスを起動しない(要 sudachipy) |
 | `keyword-strip-mfm.test.mjs` | 学習: MFM の取り除き(`strip-mfm.ts`) | 関数・装飾・リンク・URL・メンション・ハッシュタグ・引用・コード・絵文字・`<plain>` の扱い、閉じていない MFM、長い本文 |
 | `keyword-note-filter.test.mjs` | 学習: Bot の投稿の除外(`note-filter.ts`) | Bot の投稿は除く、Bot でない・情報が無い投稿は除かない |
@@ -57,7 +57,7 @@
 | `master-nickname-token.test.mjs` | マスターのあだ名: 許可(トークン)の検証(`master-nickname/token-check.ts`) | 権限ごとの調べ方(本物の `/api.json` の写し `test/fixtures/misskey-api-permissions.json`)、どの権限を持つトークンでも書き込みの API が処理まで進まない、要らない権限・ブラウザのトークン・ほかの人・権限が足りない・分からないときは使わない |
 | `master-nickname-module.test.mjs` | マスターのあだ名: コマンドと表示名の変更(`master-nickname` モジュール、talk とのつなぎ) | 設定のコマンドの優先と reset、コマンドの返事でのマスターの呼び方(設定の先頭、空なら「ご主人様」)、コマンドはチャットだけ、許可の受け取り(MiAuth の待ち受け)と検証、承認(はい・いいえ・期限切れ・承認待ちの間の依頼。呼び名にもしない設定ならほかの人と同じ提案)、すぐ変える(マスターへの知らせと頼んだ人への返事は同じ文、依頼者の行はマスターへのチャットだけ)、変えられないとき、revert・forget、ほぼ同時の依頼で2回聞かない、承認待ちの「はい」を提案の返事より優先する、表示名を変える流れで users/show を呼ばない、許可を取り直したときの案内、すぐ変えたことの知らせは伝え方が mention ならメンションの投稿(失敗したらチャット)・承認の問いかけはチャット(要 config.json) |
 | `chart-periodic-trend.test.mjs` | チャート: 23時統一の日次・週次・月次ランキングまとめ投稿(`chart` モジュール) | 月末日判定(`isLastDayOfMonth`)、23時台以外のスキップ、平日23時台の日次添付と重複防止、日曜23時台の日次+週次まとめ、日曜かつ月末日の日次+週次+月次(最大4枚)まとめ、該当語句0件時の本文切り替え(`post`/`postWithTrend`)と画像アップロード失敗時の複数フォールバック、投稿失敗時の全期間復元・最大3回再試行(画像削除なし)、投稿途中の学習データ保持(要 config.json) |
-| `trend-module.test.mjs` | ワード集計の独立収集(`trend` モジュール) | 初回1ページ取得と `lastNoteId` 保存、2回目以降の `untilId` ページネーション遡り、1収集周期内の同一ユーザー連投制限・Bot/CW/非公開/自分/`/forget` 除外、解析失敗時に `lastNoteId` を進めないこと(要 config.json) |
+| `trend-module.test.mjs` | ワード集計の独立収集(`trend` モジュール) | 初回1ページ取得と `lastNoteId` 保存、2回目以降の `untilId` ページネーション遡り、削除済み `lastNoteId` の停止と巻き戻り防止、1収集周期内の同一ユーザー連投制限・Bot/CW/非公開/自分/`/forget`/`config.trendIgnoredKeywords` 除外、普通名詞・OOV カタカナ名詞の集計、解析失敗時に `lastNoteId` を進めないこと(要 config.json) |
 | `chart-render-ranking.test.mjs` | チャート: ランキング画像描画(`chart/render-ranking.ts`) | 同率順位の計算(`rankItems`)、代替テキストの整形と500字上限(`formatRankingAlt`)、1件・10件・同率・長い語句・0件・カスタムタイトル・4桁件数で 1280x768 の PNG が生成される |
 | `check-custom-emojis.test.mjs` | 絵文字の追加の確認(`check-custom-emojis` モジュール) | 初回は新しい順に最大5件を古い順で投稿、新着を100件ずつ全件取得(上限10ページ、続きは次の回)、常にまとめ投稿で20件ごとに分割(20/20/5)、CW の注釈(件数・ページ表記・100字を超えるときの呼び名)、3000字を超えるときの再分割、件数は取得した全件数、上限で止まったときの「続きは次の回に」、投稿が全部終わってから最後のIDを保存(途中の失敗では保存しない)、頼まれたときは頼んだ投稿への返信(公開範囲を引き継ぐ)、取得の失敗は権限(401・403)かそれ以外かで文を分け、頼まれたら返事・定期ならマスターにチャット(要 config.json) |
 | `talk-thanks.test.mjs` | トーク: 「ありがとう」への返事 | 親愛度 5 以上で好き、-3 以下で嫌い、そのあいだは普通(要 config.json) |

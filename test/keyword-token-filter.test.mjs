@@ -1,7 +1,7 @@
 // 学習: 覚える語の判定と分類(src/modules/keyword/token-filter.ts)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isLearnableToken, isLearnableCommonNoun, adjectiveBaseOf, isExcludedAdjective, kindOf, trendKeywordsOf } from '../built/modules/keyword/token-filter.js';
+import { isLearnableToken, isLearnableCommonNoun, isTrendOovKatakanaNoun, normalizeIgnoredKeywords, adjectiveBaseOf, isExcludedAdjective, kindOf, trendKeywordsOf } from '../built/modules/keyword/token-filter.js';
 
 // Sudachi 形式のトークン: [表層形, 品詞, 品詞細分類1, 品詞細分類2, 品詞細分類3, 活用型, 活用形, 原形, 読み]
 const token = (s, pos, reading = 'ヨミ') => [s, ...pos, '*', '*', s, ...(reading == null ? [] : [reading])];
@@ -39,11 +39,45 @@ test('kindOf は固有名詞と普通名詞を見分ける', () => {
 	assert.equal(kindOf(common('武勇伝')), 'common');
 });
 
-test('「今日よく見かけた言葉」には、2文字以上の固有名詞だけを数える', () => {
-	assert.deepEqual(trendKeywordsOf([proper('初音ミク'), common('武勇伝'), proper('東京'), common('ジンギスカン')]), ['初音ミク', '東京']);
-	assert.deepEqual(trendKeywordsOf([proper('X'), proper('日'), proper('AI'), proper('YouTube')]), ['AI', 'YouTube'], '1文字の固有名詞は集計から除外する');
+test('「よく見かけた言葉」には、2文字以上の固有名詞・3文字以上の普通名詞(一般)・3〜15文字のカタカナ未登録名詞を数える', () => {
+	assert.deepEqual(
+		trendKeywordsOf([
+			proper('初音ミク'),
+			proper('東京'),
+			proper('田中', '人名', '姓'),
+			proper('太郎', '人名', '名'),
+			proper('X'),
+			proper('AI'),
+			common('武勇伝'),
+			common('ジンギスカン'),
+			common('天気'),
+			common('ほんとう'),
+			common('site'),
+			common('確定申告', 'サ変可能'),
+			common('ゼンゼロ', '一般', null), // OOV カタカナ名詞
+			common('ｾﾞﾝｾﾞﾛ', '一般', null), // 半角カタカナ OOV 名詞も NFKC 正規化で対象
+			common('ミヤラ・キー', '一般', null), // OOV カタカナ+中黒・長音
+			common('アァ', '一般', null), // 2文字 OOV は除外
+			common('アアアア', '一般', null), // 同一文字の連続は除外
+			common('ーーー', '一般', null), // 長音のみは除外
+			common('ア・・・', '一般', null), // カタカナ1文字+記号は除外
+			common('アイウエオカキクケコサシスセソタ', '一般', null), // 16文字 OOV は除外
+			common('unknowntag', '一般', null), // 英字 OOV は除外
+			token('走る', ['動詞', '一般', '*', '*']),
+		]),
+		['初音ミク', '東京', 'AI', '武勇伝', 'ジンギスカン', 'ゼンゼロ', 'ｾﾞﾝｾﾞﾛ', 'ミヤラ・キー']
+	);
 	assert.equal(isLearnableToken(proper('X'), none), true, '語句の学習自体は1文字の固有名詞も従来どおり対象');
-	assert.deepEqual(trendKeywordsOf([common('武勇伝')]), []);
+	assert.equal(isTrendOovKatakanaNoun(common('ブルアカ', '一般', null)), true);
+	assert.equal(isTrendOovKatakanaNoun(common('ラーメン', '一般', 'ラーメン')), false, '読みあり(辞書登録済み)は OOV ではない');
+	assert.deepEqual(
+		trendKeywordsOf(
+			[proper('YouTube'), proper('youtube'), proper('ＹｏｕＴｕｂｅ'), proper('東京')],
+			normalizeIgnoredKeywords([' YouTube '])
+		),
+		['東京'],
+		'ignored は trim・NFKC・大文字小文字をそろえて除外する'
+	);
 	assert.deepEqual(trendKeywordsOf([]), []);
 });
 

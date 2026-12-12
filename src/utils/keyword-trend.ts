@@ -212,7 +212,7 @@ function addNoteSurfacesToBucket(bucket: TrendBucket, noteKeySurfaces: Map<strin
 }
 
 /** 全角・半角と英字の大文字・小文字の差を吸収した正規化キー */
-function normalizeKeyword(surface: string): string {
+export function normalizeKeyword(surface: string): string {
 	return surface.normalize('NFKC').toLowerCase();
 }
 

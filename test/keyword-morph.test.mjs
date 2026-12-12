@@ -40,3 +40,13 @@ test('Sudachi: テキストごとに IPADIC 形式のトークンを返し、覚
 	const { sudachi } = await import('../built/modules/keyword/sudachi.js');
 	await assertTokens(await sudachi(TEXTS, 'sudachipy', 'full'));
 });
+
+test('Sudachi: 辞書に未登録のカタカナ造語(OOV)や普通名詞が trendKeywordsOf で抽出される', { skip: skipReason('sudachipy') }, async () => {
+	const { sudachi } = await import('../built/modules/keyword/sudachi.js');
+	const { trendKeywordsOf, isTrendOovKatakanaNoun } = await import('../built/modules/keyword/token-filter.js');
+	const [tokens] = await sudachi(['ミヤラキーズとラーメンを食べた'], 'sudachipy', 'full');
+	const oov = tokens.find(t => t[0] === 'ミヤラキーズ');
+	assert.ok(oov, '未登録カタカナ造語が1トークンとして返る');
+	assert.equal(isTrendOovKatakanaNoun(oov), true, 'OOV カタカナ名詞として判定される');
+	assert.deepEqual(trendKeywordsOf(tokens), ['ミヤラキーズ', 'ラーメン']);
+});
