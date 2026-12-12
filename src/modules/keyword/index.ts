@@ -1,5 +1,6 @@
 import { bindThis } from '@/decorators.js';
 import loki from 'lokijs';
+import type { User } from '@/misskey/user.js';
 import Module from '@/module.js';
 import Message from '@/message.js';
 import config from '@/config.js';
@@ -240,9 +241,24 @@ export default class extends Module {
 	}
 
 	/**
-	 * 学習元のノートへリアクションを付ける(失敗してもログだけ残し、投稿には影響させない)
+	 * 学習元のノートへリアクションを付ける。
+	 * 藍がフォローしているユーザーのノートのみ対象とし、失敗してもログだけ残して投稿には影響させない
 	 */
-	private async reactToLearnedNote(noteId: string) {
+	private async reactToLearnedNote(noteId: string, userId: string) {
+		if (!userId) return;
+
+		let user: User | null;
+		try {
+			user = await this.ai.api('users/show', {
+				userId
+			}) as User | null;
+		} catch (e) {
+			this.log(`Failed to fetch user ${userId} for note ${noteId}: ${e}`);
+			return;
+		}
+
+		if (user?.isFollowing !== true) return;
+
 		try {
 			await this.ai.api('notes/reactions/create', {
 				noteId,
@@ -274,7 +290,7 @@ export default class extends Module {
 			return;
 		}
 
-		const keywords: { token: string[]; noteId: string }[] = [];
+		const keywords: { token: string[]; noteId: string; userId: string }[] = [];
 		const adjectives: string[] = [];
 		const ignored = new Set(this.getIgnored());
 		const trendNotes: { id: string; keywords: string[] }[] = [];
@@ -289,7 +305,7 @@ export default class extends Module {
 			// 人名(姓・名)と一般的すぎる普通名詞は覚えない(token-filter.ts)
 			const keywordsInThisNote = tokens.filter(token => isLearnableToken(token, ignored));
 			for (const token of keywordsInThisNote) {
-				keywords.push({ token, noteId: note.id });
+				keywords.push({ token, noteId: note.id, userId: note.userId });
 			}
 			trendNotes.push({ id: note.id, keywords: trendKeywordsOf(keywordsInThisNote) });
 			for (const token of tokens) {
@@ -312,7 +328,7 @@ export default class extends Module {
 		const newKeywords = new Set<string>();
 		const newProper = new Set<string>();
 		const newCommon = new Set<string>();
-		const candidates: { token: string[]; noteId: string }[] = [];
+		const candidates: { token: string[]; noteId: string; userId: string }[] = [];
 
 		for (const candidate of keywords) {
 			const word = candidate.token[0];
@@ -329,7 +345,7 @@ export default class extends Module {
 
 		const picked = pickCandidate(candidates, resolveProperRate(config.keywordProperRate));
 		if (picked == null) return;
-		const { token: keyword, noteId } = picked;
+		const { token: keyword, noteId, userId } = picked;
 
 		const exist = this.learnedKeywords.findOne({
 			keyword: keyword[0]
@@ -358,6 +374,6 @@ export default class extends Module {
 			text: text
 		});
 
-		await this.reactToLearnedNote(noteId);
+		await this.reactToLearnedNote(noteId, userId);
 	}
 }
