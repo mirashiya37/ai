@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import loki from 'lokijs';
-import { countKeywords, takeTrendWithCount } from '../built/utils/keyword-trend.js';
+import { countKeywords, peekTrendWithCount, restoreTrendSnapshot, takeTrendSnapshot, takeTrendWithCount } from '../built/utils/keyword-trend.js';
 
 function makeAi() {
 	const db = new loki('test.json');
@@ -265,5 +265,32 @@ test('同率順位は日本語(半角カタカナ含む)を英数字・記号よ
 		{ keyword: 'ｶﾀｶﾅ', count: 2 },
 		{ keyword: '@tag', count: 2 },
 		{ keyword: 'Alpha', count: 2 },
+	]);
+});
+
+test('takeTrendSnapshot は取り出しと同時にリセットし、restoreTrendSnapshot で途中追加分を保ったまま復元できる', () => {
+	const ai = makeAi();
+	countKeywords(ai, [
+		{ id: 'n1', keywords: ['東京', '大阪'] },
+		{ id: 'n2', keywords: ['東京'] },
+	]);
+
+	const { trend, snapshot } = takeTrendSnapshot(ai, 10, 2, 'daily');
+	assert.deepEqual(trend, [{ keyword: '東京', count: 2 }]);
+	assert.deepEqual(peekTrendWithCount(ai, 10, 1, 'daily'), []);
+	// weekly / monthly は残っている
+	assert.deepEqual(peekTrendWithCount(ai, 10, 2, 'weekly'), [{ keyword: '東京', count: 2 }]);
+
+	// 投稿処理中に新しく学習された語句
+	countKeywords(ai, [
+		{ id: 'n3', keywords: ['大阪', '福岡'] },
+	]);
+
+	// 投稿失敗を想定してスナップショットを復元すると、元の分 + 途中追加分が合算される
+	restoreTrendSnapshot(ai, snapshot);
+	assert.deepEqual(peekTrendWithCount(ai, 10, 1, 'daily'), [
+		{ keyword: '大阪', count: 2 },
+		{ keyword: '東京', count: 2 },
+		{ keyword: '福岡', count: 1 },
 	]);
 });

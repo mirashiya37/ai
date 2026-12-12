@@ -8,16 +8,17 @@ const ROOT = new URL('..', import.meta.url).pathname;
 const hasConfig = existsSync(ROOT + 'config.json');
 const skipReason = !hasConfig && 'config.json がない';
 
-async function createChartEnv({ failUpload = false } = {}) {
+async function createChartEnv({ failUpload = false, failPost = false, onPost = null } = {}) {
 	const require = createRequire(ROOT);
 	const loki = require('lokijs');
 	const { default: ChartModule, isLastDayOfMonth } = await import('../built/modules/chart/index.js');
-	const { countKeywords } = await import('../built/utils/keyword-trend.js');
+	const { countKeywords, peekTrendWithCount } = await import('../built/utils/keyword-trend.js');
 
 	const db = new loki('test.json');
 	const uploaded = [];
 	const apiCalls = [];
 	const posts = [];
+	let shouldFailPost = failPost;
 
 	const ai = {
 		log() {},
@@ -35,7 +36,9 @@ async function createChartEnv({ failUpload = false } = {}) {
 			apiCalls.push({ endpoint, params });
 			return {};
 		},
-		post(params) {
+		async post(params) {
+			if (onPost) await onPost(ai, params);
+			if (shouldFailPost) throw new Error('post failed');
 			posts.push(params);
 		},
 	};
@@ -43,7 +46,19 @@ async function createChartEnv({ failUpload = false } = {}) {
 	const mod = new ChartModule();
 	mod.init(ai);
 
-	return { ai, mod, uploaded, apiCalls, posts, isLastDayOfMonth, countKeywords };
+	return {
+		ai,
+		mod,
+		uploaded,
+		apiCalls,
+		posts,
+		isLastDayOfMonth,
+		countKeywords,
+		peekTrendWithCount,
+		setFailPost(flag) {
+			shouldFailPost = flag;
+		},
+	};
 }
 
 test('isLastDayOfMonth は月末日(うるう年2月29日・平年2月28日・30日・31日)を正しく判定する', { skip: skipReason }, async () => {
@@ -135,21 +150,25 @@ test('画像アップロード失敗時はテキスト表記(上位5語・MFM無
 	assert.equal(posts[0].text, '4月にMiyaraKeyでよく見かけた言葉は「東京」「＠user」でした！');
 });
 
-async function runDailyPost({ failUpload = false, keywords = [] } = {}) {
-	const env = await createChartEnv({ failUpload });
+async function withFixedHour(hour, fn) {
+	const origGetHours = Date.prototype.getHours;
+	Date.prototype.getHours = () => hour;
+	try {
+		return await fn();
+	} finally {
+		Date.prototype.getHours = origGetHours;
+	}
+}
+
+async function runDailyPost({ failUpload = false, failPost = false, keywords = [], onPost = null } = {}) {
+	const env = await createChartEnv({ failUpload, failPost, onPost });
 	if (keywords.length > 0) env.countKeywords(env.ai, keywords);
 	// @bindThis のメソッドには直接代入せず Object.defineProperty で差し替える
 	Object.defineProperty(env.mod, 'genChart', {
 		value: async () => ({ id: 'chart-file' }),
 		configurable: true,
 	});
-	const origGetHours = Date.prototype.getHours;
-	Date.prototype.getHours = () => 22;
-	try {
-		await env.mod.post();
-	} finally {
-		Date.prototype.getHours = origGetHours;
-	}
+	await withFixedHour(22, () => env.mod.post());
 	return env;
 }
 
@@ -178,4 +197,95 @@ test('日次チャート投稿: ランキング画像の有無と失敗で本文
 	assert.equal(failed.posts.length, 1);
 	assert.equal(failed.posts[0].text, serifs.chart.post + '\n\n' + serifs.chart.trend(['東京', '＠user']));
 	assert.deepEqual(failed.posts[0].fileIds, ['chart-file']);
+});
+
+test('投稿失敗時はカウントを復元し(画像は削除せず)、次回リトライで投稿・リセットされる(日次・週次)', { skip: skipReason }, async () => {
+	// 日次: 投稿失敗 → カウント復元(drive/files/delete は呼ばない) → リトライ成功 → リセット
+	const dailyEnv = await runDailyPost({
+		failPost: true,
+		keywords: [
+			{ id: 'd1', keywords: ['東京'] },
+			{ id: 'd2', keywords: ['東京'] },
+		],
+	});
+	assert.equal(dailyEnv.posts.length, 0);
+	assert.deepEqual(dailyEnv.peekTrendWithCount(dailyEnv.ai, 10, 2, 'daily'), [{ keyword: '東京', count: 2 }]);
+	assert.equal(dailyEnv.apiCalls.filter(c => c.endpoint === 'drive/files/delete').length, 0);
+
+	dailyEnv.setFailPost(false);
+	await withFixedHour(22, () => dailyEnv.mod.post());
+	assert.equal(dailyEnv.posts.length, 1);
+	assert.deepEqual(dailyEnv.peekTrendWithCount(dailyEnv.ai, 10, 2, 'daily'), []);
+
+	// 週次: 投稿失敗 → カウント復元(drive/files/delete は呼ばない) → リトライ成功 → リセット
+	const weeklyEnv = await createChartEnv({ failPost: true });
+	weeklyEnv.countKeywords(weeklyEnv.ai, [
+		{ id: 'w1', keywords: ['大阪'] },
+		{ id: 'w2', keywords: ['大阪'] },
+	]);
+	const sunday = new Date(2026, 4, 10, 23, 0);
+	await weeklyEnv.mod.postPeriodicTrends(sunday);
+	assert.equal(weeklyEnv.posts.length, 0);
+	assert.deepEqual(weeklyEnv.peekTrendWithCount(weeklyEnv.ai, 10, 2, 'weekly'), [{ keyword: '大阪', count: 2 }]);
+	assert.equal(weeklyEnv.apiCalls.filter(c => c.endpoint === 'drive/files/delete').length, 0);
+
+	weeklyEnv.setFailPost(false);
+	await weeklyEnv.mod.postPeriodicTrends(new Date(2026, 4, 10, 23, 3));
+	assert.equal(weeklyEnv.posts.length, 1);
+	assert.deepEqual(weeklyEnv.peekTrendWithCount(weeklyEnv.ai, 10, 2, 'weekly'), []);
+});
+
+test('連続失敗時は初回を含め最大4回(再試行3回)で打ち切り、カウントは残す', { skip: skipReason }, async () => {
+	const weeklyEnv = await createChartEnv({ failPost: true });
+	weeklyEnv.countKeywords(weeklyEnv.ai, [
+		{ id: 'w1', keywords: ['大阪'] },
+		{ id: 'w2', keywords: ['大阪'] },
+	]);
+	const sunday = new Date(2026, 4, 10, 23, 0);
+	// 5回呼んでもアップロードは4回(初回 + 再試行3回)で止まる
+	for (let i = 0; i < 5; i++) {
+		await weeklyEnv.mod.postPeriodicTrends(new Date(2026, 4, 10, 23, i * 3));
+	}
+	assert.equal(weeklyEnv.uploaded.length, 4);
+	assert.equal(weeklyEnv.posts.length, 0);
+	assert.deepEqual(weeklyEnv.peekTrendWithCount(weeklyEnv.ai, 10, 2, 'weekly'), [{ keyword: '大阪', count: 2 }]);
+});
+
+test('投稿の途中で学習(countKeywords)が走っても、新しく数えた語句が消えない', { skip: skipReason }, async () => {
+	// 投稿成功時: 途中で入った語句が次の期間に残る
+	const { countKeywords } = await import('../built/utils/keyword-trend.js');
+	const okEnv = await runDailyPost({
+		keywords: [
+			{ id: 'd1', keywords: ['東京'] },
+			{ id: 'd2', keywords: ['東京'] },
+		],
+		onPost(ai) {
+			countKeywords(ai, [
+				{ id: 'mid1', keywords: ['福岡'] },
+				{ id: 'mid2', keywords: ['福岡'] },
+			]);
+		},
+	});
+	assert.equal(okEnv.posts.length, 1);
+	assert.deepEqual(okEnv.peekTrendWithCount(okEnv.ai, 10, 2, 'daily'), [{ keyword: '福岡', count: 2 }]);
+
+	// 投稿失敗時: 元の語句と途中で入った語句の両方が残る
+	const failEnv = await runDailyPost({
+		failPost: true,
+		keywords: [
+			{ id: 'd1', keywords: ['東京'] },
+			{ id: 'd2', keywords: ['東京'] },
+		],
+		onPost(ai) {
+			countKeywords(ai, [
+				{ id: 'mid1', keywords: ['福岡'] },
+				{ id: 'mid2', keywords: ['福岡'] },
+			]);
+		},
+	});
+	assert.equal(failEnv.posts.length, 0);
+	assert.deepEqual(failEnv.peekTrendWithCount(failEnv.ai, 10, 2, 'daily'), [
+		{ keyword: '東京', count: 2 },
+		{ keyword: '福岡', count: 2 },
+	]);
 });

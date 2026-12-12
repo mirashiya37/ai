@@ -6,15 +6,38 @@ import { renderChart } from './render-chart.js';
 import { formatRankingAlt, renderRanking } from './render-ranking.js';
 import { items } from '@/vocabulary.js';
 import config from '@/config.js';
-import { takeTrendWithCount, type TrendEntry } from '@/utils/keyword-trend.js';
+import { restoreTrendSnapshot, takeTrendSnapshot, type TrendEntry } from '@/utils/keyword-trend.js';
 import { neutralizeMfm } from '@/utils/neutralize-mfm.js';
 
 export function isLastDayOfMonth(date: Date): boolean {
 	return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate() === date.getDate();
 }
 
+/** 1回の発表時間帯で、初回失敗後に再試行する最大回数(初回を含めて計4回) */
+const MAX_POST_RETRIES = 3;
+
 export default class extends Module {
 	public readonly name = 'chart';
+	private posting = false;
+	private failureCounts: Partial<Record<'daily' | 'weekly' | 'monthly', { key: string; count: number }>> = {};
+
+	private canAttempt(period: 'daily' | 'weekly' | 'monthly', key: string): boolean {
+		const entry = this.failureCounts[period];
+		return entry == null || entry.key !== key || entry.count <= MAX_POST_RETRIES;
+	}
+
+	private recordFailure(period: 'daily' | 'weekly' | 'monthly', key: string) {
+		const entry = this.failureCounts[period];
+		if (entry != null && entry.key === key) {
+			entry.count++;
+		} else {
+			this.failureCounts[period] = { key, count: 1 };
+		}
+	}
+
+	private clearFailure(period: 'daily' | 'weekly' | 'monthly') {
+		delete this.failureCounts[period];
+	}
 
 	@bindThis
 	public install() {
@@ -48,41 +71,59 @@ export default class extends Module {
 
 	@bindThis
 	private async post() {
-		const now = new Date();
-		const hour = now.getHours();
-		if (hour === 23) {
-			await this.postPeriodicTrends(now);
-			return;
-		}
-		if (hour !== 22) return;
-		const date = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
-		const data = this.getData();
-		if (data.lastPosted == date) return;
-		data.lastPosted = date;
-		this.setData(data);
-
-		this.log('Time to chart');
-		const file = await this.genChart('notes');
-		const fileIds = [file.id];
-
-		// 前回の投稿から今回までに、タイムラインでよく見かけた言葉をランキング画像で添える
-		const trend = takeTrendWithCount(this.ai, 10, 2, 'daily');
-		let trendText = '';
-		if (trend.length > 0) {
-			try {
-				const rankingFile = await this.uploadRanking(trend, serifs.chart.trendTitle.daily, 'trend-ranking.png');
-				fileIds.push(rankingFile.id);
-			} catch (e) {
-				this.log(`Failed to upload trend ranking: ${e}`);
-				trendText = '\n\n' + serifs.chart.trend(trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)));
+		if (this.posting) return;
+		this.posting = true;
+		try {
+			const now = new Date();
+			const hour = now.getHours();
+			if (hour === 23) {
+				await this.postPeriodicTrends(now);
+				return;
 			}
-		}
+			if (hour !== 22) return;
+			const date = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+			const data = this.getData();
+			if (data.lastPosted == date || !this.canAttempt('daily', date)) return;
 
-		this.log('Posting...');
-		this.ai.post({
-			text: (fileIds.length > 1 ? serifs.chart.postWithTrend : serifs.chart.post) + trendText,
-			fileIds
-		});
+			this.log('Time to chart');
+			let snapshot: ReturnType<typeof takeTrendSnapshot>['snapshot'] | null = null;
+			try {
+				const file = await this.genChart('notes');
+				const fileIds: string[] = [file.id];
+
+				// 取り出しと同時にリセットしてスナップショットを保持(投稿中に数えた語句が消えないように)
+				const taken = takeTrendSnapshot(this.ai, 10, 2, 'daily');
+				snapshot = taken.snapshot;
+				const trend = taken.trend;
+				let trendText = '';
+				if (trend.length > 0) {
+					try {
+						const rankingFile = await this.uploadRanking(trend, serifs.chart.trendTitle.daily, 'trend-ranking.png');
+						fileIds.push(rankingFile.id);
+					} catch (e) {
+						this.log(`Failed to upload trend ranking: ${e}`);
+						trendText = '\n\n' + serifs.chart.trend(trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)));
+					}
+				}
+
+				this.log('Posting...');
+				await this.ai.post({
+					text: (fileIds.length > 1 ? serifs.chart.postWithTrend : serifs.chart.post) + trendText,
+					fileIds
+				});
+
+				this.clearFailure('daily');
+				data.lastPosted = date;
+				this.setData(data);
+			} catch (e) {
+				// 投稿に失敗したら取り出した集計を復元して次回リトライする(投稿済みノートの画像欠けを防ぐため画像は消さない)
+				if (snapshot != null) restoreTrendSnapshot(this.ai, snapshot);
+				this.recordFailure('daily', date);
+				this.log(`Failed to post daily chart: ${e}`);
+			}
+		} finally {
+			this.posting = false;
+		}
 	}
 
 	private async postPeriodicTrends(now: Date) {
@@ -90,53 +131,70 @@ export default class extends Module {
 		const data = this.getData();
 
 		// 毎週日曜 23時台: 週次ランキング
-		if (now.getDay() === 0 && data.lastWeeklyPosted !== date) {
-			data.lastWeeklyPosted = date;
-			this.setData(data);
-
-			const trend = takeTrendWithCount(this.ai, 10, 2, 'weekly');
-			if (trend.length > 0) {
-				await this.postTrendNote(
-					trend,
-					serifs.chart.trendTitle.weekly,
-					'trend-ranking-weekly.png',
-					serifs.chart.weeklyTrend,
-					serifs.chart.weeklyTrendFallback(trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)))
-				);
+		if (now.getDay() === 0 && data.lastWeeklyPosted !== date && this.canAttempt('weekly', date)) {
+			const { trend, snapshot } = takeTrendSnapshot(this.ai, 10, 2, 'weekly');
+			try {
+				if (trend.length > 0) {
+					await this.postTrendNote(
+						trend,
+						serifs.chart.trendTitle.weekly,
+						'trend-ranking-weekly.png',
+						serifs.chart.weeklyTrend,
+						serifs.chart.weeklyTrendFallback(trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)))
+					);
+				}
+				this.clearFailure('weekly');
+				data.lastWeeklyPosted = date;
+				this.setData(data);
+			} catch (e) {
+				restoreTrendSnapshot(this.ai, snapshot);
+				this.recordFailure('weekly', date);
+				this.log(`Failed to post weekly trend: ${e}`);
 			}
 		}
 
 		// 毎月末日 23時台: 月次ランキング
 		const monthKey = `${now.getFullYear()}-${now.getMonth()}`;
-		if (isLastDayOfMonth(now) && data.lastMonthlyPosted !== monthKey) {
-			data.lastMonthlyPosted = monthKey;
-			this.setData(data);
-
-			const trend = takeTrendWithCount(this.ai, 10, 2, 'monthly');
-			if (trend.length > 0) {
-				const month = now.getMonth() + 1;
-				await this.postTrendNote(
-					trend,
-					serifs.chart.trendTitle.monthly(month),
-					'trend-ranking-monthly.png',
-					serifs.chart.monthlyTrend(month),
-					serifs.chart.monthlyTrendFallback(month, trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)))
-				);
+		if (isLastDayOfMonth(now) && data.lastMonthlyPosted !== monthKey && this.canAttempt('monthly', monthKey)) {
+			const { trend, snapshot } = takeTrendSnapshot(this.ai, 10, 2, 'monthly');
+			try {
+				if (trend.length > 0) {
+					const month = now.getMonth() + 1;
+					await this.postTrendNote(
+						trend,
+						serifs.chart.trendTitle.monthly(month),
+						'trend-ranking-monthly.png',
+						serifs.chart.monthlyTrend(month),
+						serifs.chart.monthlyTrendFallback(month, trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)))
+					);
+				}
+				this.clearFailure('monthly');
+				data.lastMonthlyPosted = monthKey;
+				this.setData(data);
+			} catch (e) {
+				restoreTrendSnapshot(this.ai, snapshot);
+				this.recordFailure('monthly', monthKey);
+				this.log(`Failed to post monthly trend: ${e}`);
 			}
 		}
 	}
 
 	private async postTrendNote(trend: TrendEntry[], title: string, filename: string, text: string, fallbackText: string) {
+		let rankingFile: { id: string } | null = null;
 		try {
-			const rankingFile = await this.uploadRanking(trend, title, filename);
+			rankingFile = await this.uploadRanking(trend, title, filename);
+		} catch (e) {
+			this.log(`Failed to upload trend ranking (${filename}): ${e}`);
+		}
+
+		if (rankingFile != null) {
 			this.log(`Posting trend ranking (${filename})...`);
-			this.ai.post({
+			await this.ai.post({
 				text,
 				fileIds: [rankingFile.id]
 			});
-		} catch (e) {
-			this.log(`Failed to upload trend ranking (${filename}): ${e}`);
-			this.ai.post({
+		} else {
+			await this.ai.post({
 				text: fallbackText
 			});
 		}

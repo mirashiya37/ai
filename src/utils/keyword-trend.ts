@@ -106,6 +106,85 @@ function compareKeywordTieBreak(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function cloneBucket(bucket: TrendBucket): TrendBucket {
+	const counts: Record<string, number> = {};
+	for (const [key, count] of Object.entries(bucket.counts)) {
+		setOwn(counts, key, count);
+	}
+	const variants: Record<string, Record<string, number>> = {};
+	for (const [key, vBucket] of Object.entries(bucket.variants)) {
+		const copy: Record<string, number> = {};
+		for (const [surface, count] of Object.entries(vBucket)) {
+			setOwn(copy, surface, count);
+		}
+		setOwn(variants, key, copy);
+	}
+	return { counts, variants };
+}
+
+function mergeBucket(target: TrendBucket, source: TrendBucket) {
+	for (const [key, count] of Object.entries(source.counts)) {
+		setOwn(target.counts, key, (hasOwn(target.counts, key) ? target.counts[key] : 0) + count);
+	}
+	for (const [key, vSource] of Object.entries(source.variants)) {
+		let vTarget: Record<string, number>;
+		if (hasOwn(target.variants, key)) {
+			vTarget = target.variants[key];
+		} else {
+			vTarget = {};
+			setOwn(target.variants, key, vTarget);
+		}
+		for (const [surface, count] of Object.entries(vSource)) {
+			setOwn(vTarget, surface, (hasOwn(vTarget, surface) ? vTarget[surface] : 0) + count);
+		}
+	}
+}
+
+function computeTrend(bucket: TrendBucket, limit: number, minCount: number): TrendEntry[] {
+	const { counts, variants } = bucket;
+
+	// 旧形式(大文字・全角を含むキーで直接 counts に保存されていたデータ)が残っていても合算できるようにマージする
+	const mergedCounts = new Map<string, number>();
+	const mergedVariants = new Map<string, Map<string, number>>();
+
+	for (const [rawKey, count] of Object.entries(counts)) {
+		const key = normalizeKeyword(rawKey);
+		mergedCounts.set(key, (mergedCounts.get(key) ?? 0) + count);
+
+		const vMap = mergedVariants.get(key) ?? new Map<string, number>();
+		const vBucket = hasOwn(variants, rawKey) ? variants[rawKey] : null;
+		if (vBucket != null) {
+			for (const [surface, vCount] of Object.entries(vBucket)) {
+				vMap.set(surface, (vMap.get(surface) ?? 0) + vCount);
+			}
+		} else {
+			vMap.set(rawKey, (vMap.get(rawKey) ?? 0) + count);
+		}
+		mergedVariants.set(key, vMap);
+	}
+
+	const ranked: TrendEntry[] = [];
+	for (const [key, count] of mergedCounts.entries()) {
+		if (count < minCount) continue;
+		const vMap = mergedVariants.get(key);
+		let keyword = key;
+		if (vMap != null && vMap.size > 0) {
+			let bestCount = -1;
+			for (const [surface, vCount] of vMap.entries()) {
+				if (vCount > bestCount || (vCount === bestCount && compareKeywordTieBreak(surface, keyword) < 0)) {
+					keyword = surface;
+					bestCount = vCount;
+				}
+			}
+		}
+		ranked.push({ keyword, count });
+	}
+
+	return ranked
+		.sort((a, b) => b.count - a.count || compareKeywordTieBreak(a.keyword, b.keyword))
+		.slice(0, limit);
+}
+
 /**
  * タイムラインの投稿に出てきた語句を数える(1つの投稿に何回出ても1回)。
  * 日次・週次・月次の各バケットに同時に加算する。
@@ -153,61 +232,61 @@ export type TrendEntry = {
 	count: number;
 };
 
+export type TrendSnapshot = {
+	period: TrendPeriod;
+	bucket: TrendBucket;
+};
+
 /**
- * よく見かけた語句を多い順に件数付きで取り出して、指定期間の数をリセットする。
- * 全角・半角や大文字・小文字違いの表記は合算し、最も多く出た表記(同数なら日本語優先・文字コード順)を代表として返す。
+ * よく見かけた語句を多い順に件数付きで取得する(カウントはリセットしない)。
+ * @param limit 取り出す数
+ * @param minCount これより少ない投稿にしか出ていない語句は除く
+ * @param period 対象期間('daily' | 'weekly' | 'monthly')
+ */
+export function peekTrendWithCount(ai: 藍, limit = 10, minCount = 2, period: TrendPeriod = 'daily'): TrendEntry[] {
+	const { doc } = getDoc(ai);
+	return computeTrend(getBucket(doc, period), limit, minCount);
+}
+
+/**
+ * よく見かけた語句を取り出して即座にその期間のカウントをリセットし、失敗時の復元用スナップショットも返す。
+ * 取り出しとリセットを await を挟まずに行うため、投稿処理中に新しく数えた語句が消えない。
+ * 投稿に失敗したときは restoreTrendSnapshot() で取り出した分を書き戻す。
+ */
+export function takeTrendSnapshot(
+	ai: 藍,
+	limit = 10,
+	minCount = 2,
+	period: TrendPeriod = 'daily',
+): { trend: TrendEntry[]; snapshot: TrendSnapshot } {
+	const { collection, doc } = getDoc(ai);
+	const current = getBucket(doc, period);
+	const snapshot: TrendSnapshot = {
+		period,
+		bucket: cloneBucket(current),
+	};
+	const trend = computeTrend(current, limit, minCount);
+	resetBucket(doc, period);
+	collection.update(doc);
+	return { trend, snapshot };
+}
+
+/**
+ * takeTrendSnapshot() で取り出したスナップショットを現在のバケットへ加算マージして復元する。
+ * 投稿処理中に追加された新しいカウントは保ったまま、取り出した分だけを戻す。
+ */
+export function restoreTrendSnapshot(ai: 藍, snapshot: TrendSnapshot) {
+	const { collection, doc } = getDoc(ai);
+	mergeBucket(getBucket(doc, snapshot.period), snapshot.bucket);
+	collection.update(doc);
+}
+
+/**
+ * よく見かけた語句を多い順に件数付きで取り出して、指定期間の数をリセットする(互換用)。
  * @param limit 取り出す数
  * @param minCount これより少ない投稿にしか出ていない語句は除く
  * @param period 対象期間('daily' | 'weekly' | 'monthly')
  */
 export function takeTrendWithCount(ai: 藍, limit = 10, minCount = 2, period: TrendPeriod = 'daily'): TrendEntry[] {
-	const { collection, doc } = getDoc(ai);
-	const { counts, variants } = getBucket(doc, period);
-
-	// 旧形式(大文字・全角を含むキーで直接 counts に保存されていたデータ)が残っていても合算できるようにマージする
-	const mergedCounts = new Map<string, number>();
-	const mergedVariants = new Map<string, Map<string, number>>();
-
-	for (const [rawKey, count] of Object.entries(counts)) {
-		const key = normalizeKeyword(rawKey);
-		mergedCounts.set(key, (mergedCounts.get(key) ?? 0) + count);
-
-		const vMap = mergedVariants.get(key) ?? new Map<string, number>();
-		const bucket = hasOwn(variants, rawKey) ? variants[rawKey] : null;
-		if (bucket != null) {
-			for (const [surface, vCount] of Object.entries(bucket)) {
-				vMap.set(surface, (vMap.get(surface) ?? 0) + vCount);
-			}
-		} else {
-			vMap.set(rawKey, (vMap.get(rawKey) ?? 0) + count);
-		}
-		mergedVariants.set(key, vMap);
-	}
-
-	const ranked: TrendEntry[] = [];
-	for (const [key, count] of mergedCounts.entries()) {
-		if (count < minCount) continue;
-		const vMap = mergedVariants.get(key);
-		let keyword = key;
-		if (vMap != null && vMap.size > 0) {
-			let bestCount = -1;
-			for (const [surface, vCount] of vMap.entries()) {
-				if (vCount > bestCount || (vCount === bestCount && compareKeywordTieBreak(surface, keyword) < 0)) {
-					keyword = surface;
-					bestCount = vCount;
-				}
-			}
-		}
-		ranked.push({ keyword, count });
-	}
-
-	const trend = ranked
-		.sort((a, b) => b.count - a.count || compareKeywordTieBreak(a.keyword, b.keyword))
-		.slice(0, limit);
-
-	// 投稿IDと他の期間は残す(次の集計で、すでに数えた投稿をまた数えないように)
-	resetBucket(doc, period);
-	collection.update(doc);
-
-	return trend;
+	return takeTrendSnapshot(ai, limit, minCount, period).trend;
 }
