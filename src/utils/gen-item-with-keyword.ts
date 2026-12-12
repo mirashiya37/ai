@@ -47,14 +47,18 @@ export function genItemWithKeyword(
 	// これまでと同じ順番で引いて、これまでと同じ結果を作る
 	const useKeyword = rng() < KEYWORD_RATE;
 	const pick = rng();
-	const validKeywords = keywords.filter(keyword => keyword.length <= KEYWORD_MAX_LENGTH);
-	const noun = useKeyword && validKeywords.length > 0 ? validKeywords[Math.floor(pick * validKeywords.length)] : null;
+	let noun: string | null = null;
+	if (useKeyword && keywords.length > 0) {
+		const validKeywords = keywords.filter(keyword => keyword.length <= KEYWORD_MAX_LENGTH);
+		if (validKeywords.length > 0) noun = validKeywords[Math.floor(pick * validKeywords.length)];
+	}
 	let item: string;
 	if (noun == null) item = genItem(rng);
 	else if (Math.floor(rng() * 5) === 0) item = noun;
 	else item = itemPrefixes[Math.floor(rng() * itemPrefixes.length)] + noun;
 
 	// 形容詞の乱数は、そのあとで引く(形容詞が空なら、結果はこれまでと同じ)
+	if (adjectives.length === 0) return item;
 	const validAdjectives = adjectives.filter(adj => adj.length <= KEYWORD_MAX_LENGTH);
 	if (validAdjectives.length === 0 || rng() >= ADJECTIVE_RATE) return item;
 	const adjective = validAdjectives[Math.floor(rng() * validAdjectives.length)];

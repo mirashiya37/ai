@@ -29,21 +29,11 @@ export default class extends Module {
 
 	@bindThis
 	private post() {
-		const keywords = getLearnedKeywords(this.ai);
-		const adjectives = getLearnedAdjectives(this.ai);
+		const genItem = () => genItemWithKeyword(getLearnedKeywords(this.ai), Math.random, getLearnedAdjectives(this.ai));
 		const keywordNotes = [
-			() => {
-				const item = genItemWithKeyword(keywords, Math.random, adjectives);
-				return serifs.noting.want(item);
-			},
-			() => {
-				const item = genItemWithKeyword(keywords, Math.random, adjectives);
-				return serifs.noting.see(item);
-			},
-			() => {
-				const item = genItemWithKeyword(keywords, Math.random, adjectives);
-				return serifs.noting.expire(item);
-			},
+			() => serifs.noting.want(genItem()),
+			() => serifs.noting.see(genItem()),
+			() => serifs.noting.expire(genItem()),
 		];
 
 		const note = pickNote<string | (() => string)>(serifs.noting.notes, keywordNotes, KEYWORD_NOTE_RATE);
