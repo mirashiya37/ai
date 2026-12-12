@@ -26,7 +26,7 @@ const makeEmojis = (from, to) => Array.from({ length: to - from + 1 }, (_, i) =>
 	return { id: String(n).padStart(6, '0'), name: 'emoji_' + n };
 });
 
-async function setup({ existing = [], lastId = null, atOnce = false, chunkSize, master = 'master' } = {}) {
+async function setup({ existing = [], lastId = null, master = 'master' } = {}) {
 	const require = createRequire(ROOT);
 	const loki = require('lokijs');
 	const config = (await import('../built/config.js')).default;
@@ -34,10 +34,8 @@ async function setup({ existing = [], lastId = null, atOnce = false, chunkSize, 
 	const CheckCustomEmojis = (await import('../built/modules/check-custom-emojis/index.js')).default;
 
 	const saved = {};
-	for (const k of ['checkEmojisEnabled', 'checkEmojisAtOnce', 'checkEmojisChunkSize', 'serverName', 'master']) saved[k] = config[k];
+	for (const k of ['checkEmojisEnabled', 'serverName', 'master']) saved[k] = config[k];
 	config.checkEmojisEnabled = true;
-	config.checkEmojisAtOnce = atOnce;
-	config.checkEmojisChunkSize = chunkSize;
 	config.serverName = 'テスト鯖';
 	config.master = master;
 	const restore = () => { for (const k in saved) config[k] = saved[k]; };
@@ -115,9 +113,9 @@ for (const n of [0, 3, 50, 250]) {
 				assert.deepEqual(t.savedId(), []);
 				return;
 			}
-			assert.equal(t.posts.length, 1 + expected.length, '概要 + 1絵文字1ノート');
-			assert.equal(t.posts[0].text, t.serifs.checkCustomEmojis.post('テスト鯖', expected.length));
-			assert.deepEqual(t.posts.slice(1).map(p => namesIn(p.text)[0]), expected, '古い順');
+			assert.equal(t.posts.length, 1, '最大5件なので1ノートにまとめる');
+			assert.equal(t.posts[0].cw, t.serifs.checkCustomEmojis.post('テスト鯖', expected.length));
+			assert.deepEqual(namesIn(t.posts[0].text), expected, '古い順');
 			assert.deepEqual(t.savedId(), [all[n - 1].id]);
 		} finally { t.restore(); }
 	});
@@ -142,15 +140,8 @@ for (const n of [0, 1, 20, 21, 30, 100, 150, 1000, 1100]) {
 				assert.deepEqual(t.savedId(), [old[9].id], '新着がなければ保存済みのIDのまま');
 				return;
 			}
-			// 20件までは1件ずつ(概要は本文)、21件からはまとめ投稿(概要は注釈)
-			if (n <= 20) {
-				assert.equal(t.posts.length, 1 + expectedFetched);
-				assert.equal(t.posts[0].text, t.serifs.checkCustomEmojis.post('テスト鯖', expectedFetched), '件数は取得した全件数');
-				assert.ok(t.posts.every(p => p.cw === undefined), '個別投稿は折りたたまない');
-			} else {
-				assert.ok(namesIn(t.posts[0].text).length > 0, 'まとめ投稿になる');
-				assert.ok(t.posts.every(p => p.cw.startsWith(t.serifs.checkCustomEmojis.post('テスト鯖', expectedFetched))), '件数は取得した全件数');
-			}
+			assert.ok(namesIn(t.posts[0].text).length > 0, '常にまとめ投稿になる');
+			assert.ok(t.posts.every(p => p.cw.startsWith(t.serifs.checkCustomEmojis.post('テスト鯖', expectedFetched))), '件数は取得した全件数');
 			assert.deepEqual(t.posts.flatMap(p => namesIn(p.text)), added.slice(0, expectedFetched).map(e => e.name));
 			// 続きがあるときだけ、1ノート目に「続きは次の回に」と書く
 			assert.equal(t.posts[0].text.includes(t.serifs.checkCustomEmojis.continued), n > 1000);
@@ -189,20 +180,14 @@ test('取得の間(2ページ目以降)とノートの間に待ち時間を入�
 		const fetches = t.events.filter(e => e === 'api').length;
 		assert.equal(fetches, 3);
 		assert.equal(t.sleeps.filter(ms => ms === 50).length, 2, '取得の間は、取得の回数 - 1');
-		assert.equal(t.sleeps.filter(ms => ms >= 1000).length, t.posts.length - 1, 'まとめ投稿は、ノートの間');
+		assert.equal(t.sleeps.filter(ms => ms >= 1000).length, t.posts.length - 1, 'ノートの間');
 	} finally { t.restore(); }
-	const t2 = await setup({ existing: [...old, ...makeEmojis(2, 21)], lastId: old[0].id });
-	try {
-		await t2.mod.post();
-		assert.equal(t2.posts.length, 21);
-		assert.equal(t2.sleeps.filter(ms => ms >= 1000).length, 20, '個別投稿は、概要のあとの各絵文字の前');
-	} finally { t2.restore(); }
 });
 
-test('まとめ投稿: チャンクサイズ 20 で 45 件が 20/20/5 の3ノートに分かれ、2ノート目以降にページ表記が付く', { skip }, async () => {
+test('まとめ投稿: 20件ごとに分割され、45件は 20/20/5 の3ノートに分かれてページ表記が付く', { skip }, async () => {
 	const old = makeEmojis(1, 1);
 	const added = makeEmojis(2, 46);
-	const t = await setup({ existing: [...old, ...added], lastId: old[0].id, atOnce: true, chunkSize: 20 });
+	const t = await setup({ existing: [...old, ...added], lastId: old[0].id });
 	try {
 		await t.mod.post();
 		assert.deepEqual(t.posts.map(p => namesIn(p.text).length), [20, 20, 5]);
@@ -214,13 +199,14 @@ test('まとめ投稿: チャンクサイズ 20 で 45 件が 20/20/5 の3ノー
 		assert.equal(t.posts[0].replyId, undefined, '1ノート目は返信にしない');
 		assert.equal(t.posts[1].replyId, 'n1', '2ノート目は1ノート目への返信');
 		assert.equal(t.posts[2].replyId, 'n2', '3ノート目は2ノート目への返信');
+		assert.ok(t.posts.every(p => p.visibility === undefined), '定期の確認は既定の公開範囲');
 		assert.deepEqual(t.savedId(), [added[44].id], '全部投稿してから、最後のIDを保存する');
 		assert.equal(t.sleeps.filter(ms => ms >= 1000).length, 2, 'ノートの間');
 	} finally { t.restore(); }
 });
 
-test('まとめ投稿: 20件以下なら1ノートで、ページ表記は付かない(既存の形)', { skip }, async () => {
-	const t = await setup({ existing: makeEmojis(1, 3), atOnce: true });
+test('まとめ投稿: 20件以下なら1ノートで、ページ表記は付かない', { skip }, async () => {
+	const t = await setup({ existing: makeEmojis(1, 3) });
 	try {
 		await t.mod.post();
 		assert.equal(t.posts.length, 1);
@@ -230,37 +216,19 @@ test('まとめ投稿: 20件以下なら1ノートで、ページ表記は付か
 	} finally { t.restore(); }
 });
 
-test('まとめ投稿: 設定がなければ 20 件、正の整数でない設定も 20 件', { skip }, async () => {
-	for (const size of [undefined, 0, -1, 1.5, 'abc', null]) {
-		const old = makeEmojis(1, 1);
-		const t = await setup({ existing: [...old, ...makeEmojis(2, 42)], lastId: old[0].id, atOnce: true, chunkSize: size });
-		try {
-			await t.mod.post();
-			assert.deepEqual(t.posts.map(p => namesIn(p.text).length), [20, 20, 1], String(size));
-		} finally { t.restore(); }
-	}
-	// 数値の文字列は数として読む
-	const old = makeEmojis(1, 1);
-	const t = await setup({ existing: [...old, ...makeEmojis(2, 11)], lastId: old[0].id, atOnce: true, chunkSize: '4' });
-	try {
-		await t.mod.post();
-		assert.deepEqual(t.posts.map(p => namesIn(p.text).length), [4, 4, 2]);
-	} finally { t.restore(); }
-});
-
-test('まとめ投稿: チャンクサイズが大きくても、3000字を超えないようにさらに分ける', { skip }, async () => {
+test('まとめ投稿: 20件以下でも3000字を超えるときは、超えないようにさらに分ける', { skip }, async () => {
 	const old = [{ id: '000001', name: 'old' }];
-	const added = Array.from({ length: 300 }, (_, i) => ({ id: String(i + 2).padStart(6, '0'), name: `emoji_${i + 2}_` + 'x'.repeat(30) }));
-	const t = await setup({ existing: [...old, ...added], lastId: old[0].id, atOnce: true, chunkSize: 1000 });
+	const added = Array.from({ length: 20 }, (_, i) => ({ id: String(i + 2).padStart(6, '0'), name: `emoji_${i + 2}_` + 'x'.repeat(160) }));
+	const t = await setup({ existing: [...old, ...added], lastId: old[0].id });
 	try {
 		await t.mod.post();
 		assert.ok(t.posts.length > 1);
 		assert.ok(t.posts.every(p => p.text.length <= 3000), t.posts.map(p => p.text.length).join(','));
 		const total = t.posts.length;
-		t.posts.forEach((p, i) => assert.equal(p.cw, `テスト鯖に300件の絵文字が追加されました！(${i + 1}/${total})`));
+		t.posts.forEach((p, i) => assert.equal(p.cw, `テスト鯖に20件の絵文字が追加されました！(${i + 1}/${total})`));
 		t.posts.forEach((p, i) => assert.equal(p.replyId, i === 0 ? undefined : 'n' + i));
-		assert.equal(t.posts.flatMap(p => [...p.text.matchAll(/:(emoji_\d+_x+):/g)]).length, 300);
-		assert.deepEqual(t.savedId(), [added[299].id]);
+		assert.equal(t.posts.flatMap(p => [...p.text.matchAll(/:(emoji_\d+_x+):/g)]).length, 20);
+		assert.deepEqual(t.savedId(), [added[19].id]);
 	} finally { t.restore(); }
 });
 
@@ -268,7 +236,7 @@ test('まとめ投稿: 注釈が100字を超えるときは、サーバーの呼
 	const old = makeEmojis(1, 1);
 	// 「に45件の絵文字が追加されました！(n/3)」が22字なので、呼び名は78字までなら、そのまま使う
 	for (const [name, expected] of [['あ'.repeat(78), 'あ'.repeat(78) + 'に45件の絵文字が追加されました！(1/3)'], ['あ'.repeat(79), 'このサーバーに45件の絵文字が追加されました！(1/3)']]) {
-		const t = await setup({ existing: [...old, ...makeEmojis(2, 46)], lastId: old[0].id, atOnce: true });
+		const t = await setup({ existing: [...old, ...makeEmojis(2, 46)], lastId: old[0].id });
 		try {
 			const config = (await import('../built/config.js')).default;
 			config.serverName = name;
@@ -279,35 +247,9 @@ test('まとめ投稿: 注釈が100字を超えるときは、サーバーの呼
 	}
 });
 
-test('個別投稿: 20件までは1件ずつ投稿し、返信でつなげない', { skip }, async () => {
-	const old = makeEmojis(1, 1);
-	const t = await setup({ existing: [...old, ...makeEmojis(2, 21)], lastId: old[0].id });
-	try {
-		await t.mod.post();
-		assert.equal(t.posts[0].text, 'テスト鯖に20件の絵文字が追加されました！');
-		assert.equal(t.posts.length, 21);
-		assert.ok(t.posts.every(p => p.replyId === undefined), '個別投稿は返信でつなげない');
-		assert.ok(t.posts.every(p => p.visibility === undefined), '定期の確認は、既定の公開範囲');
-	} finally { t.restore(); }
-});
-
-test('個別投稿: 21件以上なら、まとめ投稿(チャンクサイズの設定どおり)に切り替える', { skip }, async () => {
-	const old = makeEmojis(1, 1);
-	const added = makeEmojis(2, 151);
-	const t = await setup({ existing: [...old, ...added], lastId: old[0].id, chunkSize: 50 });
-	try {
-		await t.mod.post();
-		assert.deepEqual(t.posts.map(p => namesIn(p.text).length), [50, 50, 50]);
-		assert.equal(t.posts[0].cw, 'テスト鯖に150件の絵文字が追加されました！(1/3)');
-		assert.equal(t.posts[1].cw, 'テスト鯖に150件の絵文字が追加されました！(2/3)');
-		assert.equal(t.posts[1].replyId, 'n1');
-		assert.deepEqual(t.posts.flatMap(p => namesIn(p.text)), added.map(e => e.name));
-	} finally { t.restore(); }
-});
-
 test('投稿が途中で失敗したときは、IDを保存しない(保存済みのIDも消さない)', { skip }, async () => {
 	const old = makeEmojis(1, 1);
-	const t = await setup({ existing: [...old, ...makeEmojis(2, 46)], lastId: old[0].id, atOnce: true, chunkSize: 20 });
+	const t = await setup({ existing: [...old, ...makeEmojis(2, 46)], lastId: old[0].id });
 	try {
 		let n = 0;
 		const post = t.mod.ai.post;
@@ -387,23 +329,10 @@ test('頼まれて追加が無いときは、頼んだ人に返事をする(定�
 	}
 });
 
-test('投稿で頼まれたとき: 個別投稿は、概要を頼んだ投稿への返信にし、各絵文字も同じ公開範囲で投稿する', { skip }, async () => {
-	const old = makeEmojis(1, 1);
-	const t = await setup({ existing: [...old, ...makeEmojis(2, 4)], lastId: old[0].id });
-	try {
-		const msg = fakeMessage();
-		await t.mod.post(msg);
-		assert.deepEqual(msg.replies, ['テスト鯖に3件の絵文字が追加されました！']);
-		assert.equal(t.posts.length, 3);
-		assert.ok(t.posts.every(p => p.visibility === 'specified' && p.visibleUserIds?.[0] === 'requester' && p.replyId === undefined));
-		assert.deepEqual(t.savedId(), ['000004']);
-	} finally { t.restore(); }
-});
-
-test('投稿で頼まれたとき: まとめ投稿は、1ノート目を頼んだ投稿への返信にし、続きをそれにつなげる', { skip }, async () => {
+test('投稿で頼まれたとき: 1ノート目を頼んだ投稿への返信にし、続きをそれにつなげる', { skip }, async () => {
 	const old = makeEmojis(1, 1);
 	const added = makeEmojis(2, 46);
-	const t = await setup({ existing: [...old, ...added], lastId: old[0].id, atOnce: true });
+	const t = await setup({ existing: [...old, ...added], lastId: old[0].id });
 	try {
 		const msg = fakeMessage();
 		await t.mod.post(msg);
@@ -425,7 +354,8 @@ test('チャットで頼まれたとき: 結果は、定期の確認と同じく
 		const msg = fakeMessage({ isChat: true });
 		await t.mod.post(msg);
 		assert.equal(msg.replies.length, 0);
-		assert.equal(t.posts.length, 3);
+		assert.equal(t.posts.length, 1);
+		assert.equal(t.posts[0].cw, 'テスト鯖に2件の絵文字が追加されました！');
 		assert.ok(t.posts.every(p => p.visibility === undefined && p.replyId === undefined));
 	} finally { t.restore(); }
 });

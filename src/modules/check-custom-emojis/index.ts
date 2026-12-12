@@ -6,7 +6,7 @@ import config from '@/config.js';
 import Message from '@/message.js';
 import { sleep } from '@/utils/sleep.js';
 import { notifyMaster } from '@/utils/notify-master.js';
-import { MAX_CW_LENGTH, MAX_NOTE_LENGTH, resolveChunkSize, splitEmojis } from './chunk.js';
+import { CHUNK_SIZE, MAX_CW_LENGTH, MAX_NOTE_LENGTH, splitEmojis } from './chunk.js';
 
 // 新着の取得: 1回の件数と、繰り返す回数の上限
 const FETCH_LIMIT = 100;
@@ -16,8 +16,6 @@ const FIRST_RUN_COUNT = 5;
 // 連続の取得・投稿の間隔(ミリ秒)
 const FETCH_INTERVAL = 50;
 const POST_INTERVAL = 1000;
-// 個別投稿の設定でも、この件数を超えたら、まとめ投稿にする(連投と、投稿数の上限を避ける)
-const INDIVIDUAL_MAX = 20;
 
 // トークンやアカウントの権限が足りないときのエラーか(Misskey は 401・403 を返す)
 function isPermissionError(err: unknown): boolean {
@@ -118,52 +116,35 @@ export default class extends Module {
 			return await this.ai.post({ text, cw });
 		};
 
-		// 一気に投稿しないver
-		if (!config.checkEmojisAtOnce && emojiSize <= INDIVIDUAL_MAX){
-			// 概要について投稿
-			this.log(serifs.checkCustomEmojis.post(server_name, emojiSize));
-			await postFirst(serifs.checkCustomEmojis.post(server_name, emojiSize));
+		// まとめ投稿(件数や文字数が多いときは、複数のノートに分ける)
+		// 長くなりやすいので、絵文字の並びは折りたたみ、注釈(CW)に追加の件数を書く
+		// 取得の上限で止まったときは、続きを次の回に出すことを1ノート目に書く
+		const render = (index: number, chunk: any[]) => {
+			const text = chunk.map(emoji => serifs.checkCustomEmojis.emojiOnce(emoji.name)).join('');
+			return serifs.checkCustomEmojis.bodyOnce(index === 0 && hasMore ? `${serifs.checkCustomEmojis.continued}\n${text}` : text);
+		};
+		const chunks = splitEmojis(emojisData, CHUNK_SIZE, MAX_NOTE_LENGTH, render);
+		// 注釈が長すぎるとき(サーバーの呼び名が長いとき)は、呼び名を既定の「このサーバー」にする
+		const summary = serifs.checkCustomEmojis.post(server_name, emojiSize);
+		const baseCw = serifs.checkCustomEmojis.cwOncePage(summary, chunks.length, chunks.length).length <= MAX_CW_LENGTH
+			? summary
+			: serifs.checkCustomEmojis.post('このサーバー', emojiSize);
 
-			// 各絵文字について投稿
-			for (const emoji of emojisData){
-				await this.sleep(POST_INTERVAL);
-				await this.ai.post({
-					text: serifs.checkCustomEmojis.emojiPost(emoji.name),
-					...scope
-				});
-				this.log(serifs.checkCustomEmojis.emojiPost(emoji.name));
-			}
-		} else {
-			// 一気に投稿ver(件数や文字数が多いときは、複数のノートに分ける)
-			// 長くなりやすいので、絵文字の並びは折りたたみ、注釈(CW)に追加の件数を書く
-			// 取得の上限で止まったときは、続きを次の回に出すことを1ノート目に書く
-			const render = (index: number, chunk: any[]) => {
-				const text = chunk.map(emoji => serifs.checkCustomEmojis.emojiOnce(emoji.name)).join('');
-				return serifs.checkCustomEmojis.bodyOnce(index === 0 && hasMore ? `${serifs.checkCustomEmojis.continued}\n${text}` : text);
-			};
-			const chunks = splitEmojis(emojisData, resolveChunkSize(config.checkEmojisChunkSize), MAX_NOTE_LENGTH, render);
-			// 注釈が長すぎるとき(サーバーの呼び名が長いとき)は、呼び名を既定の「このサーバー」にする
-			const summary = serifs.checkCustomEmojis.post(server_name, emojiSize);
-			const baseCw = serifs.checkCustomEmojis.cwOncePage(summary, chunks.length, chunks.length).length <= MAX_CW_LENGTH
-				? summary
-				: serifs.checkCustomEmojis.post('このサーバー', emojiSize);
-
-			// 2ノート目以降は、直前のノートへの返信としてつなげる
-			let prevNoteId: string | null = null;
-			for (let i = 0; i < chunks.length; i++) {
-				if (i > 0) await this.sleep(POST_INTERVAL);
-				const message = render(i, chunks[i]);
-				// 複数のノートに分けたときは、注釈にページ表記を付ける
-				const cw = chunks.length > 1 ? serifs.checkCustomEmojis.cwOncePage(baseCw, i + 1, chunks.length) : baseCw;
-				this.log(`${cw}\n${message}`);
-				const posted = prevNoteId ? await this.ai.post({
-					text: message,
-					cw,
-					replyId: prevNoteId,
-					...scope
-				}) : await postFirst(message, cw);
-				prevNoteId = posted.id;
-			}
+		// 2ノート目以降は、直前のノートへの返信としてつなげる
+		let prevNoteId: string | null = null;
+		for (let i = 0; i < chunks.length; i++) {
+			if (i > 0) await this.sleep(POST_INTERVAL);
+			const message = render(i, chunks[i]);
+			// 複数のノートに分けたときは、注釈にページ表記を付ける
+			const cw = chunks.length > 1 ? serifs.checkCustomEmojis.cwOncePage(baseCw, i + 1, chunks.length) : baseCw;
+			this.log(`${cw}\n${message}`);
+			const posted = prevNoteId ? await this.ai.post({
+				text: message,
+				cw,
+				replyId: prevNoteId,
+				...scope
+			}) : await postFirst(message, cw);
+			prevNoteId = posted.id;
 		}
 
 		// データの保存

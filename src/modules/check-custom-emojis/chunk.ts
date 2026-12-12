@@ -1,15 +1,9 @@
-export const DEFAULT_CHUNK_SIZE = 20;
+export const CHUNK_SIZE = 20;
 
 // Misskey のノートの最大文字数の既定値
 export const MAX_NOTE_LENGTH = 3000;
 // Misskey の注釈(CW)の最大文字数
 export const MAX_CW_LENGTH = 100;
-
-// 設定値が正の整数でなければ既定値にする
-export function resolveChunkSize(value: unknown): number {
-	const n = Number(value);
-	return Number.isInteger(n) && n > 0 ? n : DEFAULT_CHUNK_SIZE;
-}
 
 /**
  * 絵文字を、1ノートに入れる数ごとに分ける。
