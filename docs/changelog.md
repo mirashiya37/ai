@@ -3,6 +3,14 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk6.0.0
+
+破壊的変更
+
+- 絵文字の追加の確認(`checkCustomEmojis`)を、常に20件ごとのまとめ投稿(CW 折りたたみ)に一本化した([features.md](features.md))。
+  - 個別投稿モードと `config.json` の `checkEmojisChunkSize` を廃止した。
+  - 移行: `config.json` に `checkEmojisChunkSize` や `checkEmojisAtOnce` が残っていても無視される(不要なら削除してよい)。
+
 ## 2.0.1-mk5.0.0
 
 破壊的変更
