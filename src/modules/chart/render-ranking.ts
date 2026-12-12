@@ -54,7 +54,12 @@ export function formatRankingAlt(items: TrendEntry[], title = '今日よく見�
 	const ranked = rankItems(items);
 	const body = ranked.map(item => `${item.rank}. ${item.keyword}(${item.count}件)`).join(' / ');
 	const text = `${title}: ${body}`;
-	return text.length > 500 ? text.slice(0, 499) + '…' : text;
+	if (text.length <= 500) return text;
+	const chars = Array.from(text);
+	while (chars.length > 0 && chars.join('').length > 499) {
+		chars.pop();
+	}
+	return chars.join('') + '…';
 }
 
 function fillRoundedRect(
@@ -161,9 +166,9 @@ export function renderRanking(items: TrendEntry[], title = '今日よく見か�
 		ctx.fillStyle = COLORS.barTrack;
 		fillRoundedRect(ctx, barX, barY, barMaxWidth, barHeight, barHeight / 2);
 
-		// 実バー
+		// 実バー(同率順位は同じ色にする)
 		const barW = Math.max(barHeight, (item.count / maxCount) * barMaxWidth);
-		ctx.fillStyle = COLORS.bars[i % COLORS.bars.length];
+		ctx.fillStyle = COLORS.bars[(item.rank - 1) % COLORS.bars.length];
 		fillRoundedRect(ctx, barX, barY, barW, barHeight, barHeight / 2);
 
 		// 件数

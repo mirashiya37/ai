@@ -43,12 +43,15 @@ test('formatRankingAlt は同率順位付きの代替テキストを500字以内
 	assert.equal(alt, '今日よく見かけた言葉: 1. YouTube(18件) / 2. Claude(12件) / 2. Gemini(12件) / 4. ずんだもん(9件)');
 
 	const longItems = Array.from({ length: 10 }, (_, i) => ({
-		keyword: 'あ'.repeat(60) + i,
+		keyword: '𩸽'.repeat(40) + i,
 		count: 10 - i,
 	}));
 	const longAlt = formatRankingAlt(longItems);
-	assert.equal(longAlt.length, 500);
+	assert.ok(longAlt.length <= 500);
 	assert.equal(longAlt.endsWith('…'), true);
+	// 末尾の省略記号の直前が壊れたサロゲートペア(単独のハイサロゲート)になっていないこと
+	const beforeEllipsis = longAlt.charCodeAt(longAlt.length - 2);
+	assert.equal(beforeEllipsis >= 0xd800 && beforeEllipsis <= 0xdbff, false);
 });
 
 test('ランキング画像(1280x768 PNG)を1件・10件・同率・長い語句・0件で生成できる', () => {
