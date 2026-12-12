@@ -2,8 +2,8 @@ import { safeForInterpolate } from '@/utils/safe-for-interpolate.js';
 import { neutralizeMfm } from '@/utils/neutralize-mfm.js';
 import { katakanaToHiragana, hiraganaToKatagana, hankakuToZenkaku } from '@/utils/japanese.js';
 
-/** 呼び名にできる最大の長さ(core の「〇〇って呼んで」と同じ) */
-const MAX_LENGTH = 10;
+/** あだ名として提案・設定できる最大の長さ(修飾語+名詞の組み合わせが収まりやすいよう15文字) */
+export const NICKNAME_MAX_LENGTH = 15;
 
 /** 呼び名にできるあだ名が出るまで、考え直す最大の回数 */
 const MAX_TRIES = 10;
@@ -230,9 +230,9 @@ function isMasterTarget(target: AdanaTargetWord, master: AdanaMasterNames): bool
 	return master.names.includes(target.name) || master.names.includes(target.base);
 }
 
-/** 呼び名にできるか。条件は core の「〇〇って呼んで」と同じ */
+/** 呼び名にできるか。記号を含まず、NICKNAME_MAX_LENGTH 文字以下であること */
 export function canBeName(name: string): boolean {
-	return name.length <= MAX_LENGTH && safeForInterpolate(name);
+	return name.length <= NICKNAME_MAX_LENGTH && safeForInterpolate(name);
 }
 
 /**

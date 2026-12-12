@@ -89,3 +89,35 @@ test('getLearnedKeywords / getLearnedAdjectives は learnedBefore より前の�
 	assert.deepEqual(getLearnedKeywords(ai, 250), ['A', 'B']);
 	assert.deepEqual(getLearnedAdjectives(ai, 200), ['香ばしい', 'かわいい']);
 });
+
+test('maxLength を指定すると、残り文字数に収まる修飾語だけを選び結合後が maxLength 以下になる', () => {
+	// 10文字の名詞に対して maxLength=13 → 残り3文字以下の形容詞('尊い')だけが選ばれる
+	// useKeyword=0.1(true), pickKw=0, useAdj=0.1(<0.3), pickAdj=0
+	const noun10 = 'あ'.repeat(10);
+	const withAdj = genItemWithKeyword([noun10], seqRng([0.1, 0, 0.1, 0]), ['めちゃくちゃ長い', '尊い'], { maxLength: 13 });
+	assert.equal(withAdj, '尊い' + noun10);
+	assert.ok(withAdj.length <= 13);
+
+	// 残り文字数(1文字)に収まる形容詞が無いときは、形容詞をスキップして残り1文字以下の接頭辞を選ぶ
+	// useKeyword=0.1(true), pickKw=0, plainCheck=0.5(!==0), pickPrefix=0
+	const withPrefix = genItemWithKeyword([noun10], seqRng([0.1, 0, 0.5, 0]), ['尊い'], { maxLength: 11 });
+	assert.ok(withPrefix.endsWith(noun10));
+	assert.equal(withPrefix.length, 11);
+
+	// 残り文字数0のときは修飾語を付けず名詞単体を返す
+	const plainOnly = genItemWithKeyword([noun10], seqRng([0.1, 0, 0.5, 0]), ['尊い'], { maxLength: 10 });
+	assert.equal(plainOnly, noun10);
+});
+
+test('maxLength と filter を指定すると、大量生成してもすべて条件と文字数上限を満たす', () => {
+	const safe = s => !['@', ' ', '(', ')', '[', ']'].some(c => s.includes(c));
+	const keywords = ['ずんだもん', '東京タワー', 'バッド@ワード', 'あ'.repeat(10)];
+	const adjectives = ['かわいい', '尊い', 'NG 形容詞'];
+	const rng = seedrandom('nickname-bias-test');
+
+	for (let i = 0; i < 500; i++) {
+		const result = genItemWithKeyword(keywords, rng, adjectives, { maxLength: 15, filter: safe });
+		assert.ok(result.length <= 15, `length=${result.length}: ${result}`);
+		assert.ok(safe(result), `unsafe: ${result}`);
+	}
+});

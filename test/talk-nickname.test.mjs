@@ -3,23 +3,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { pickNickname, canBeName, parseAdanaTarget, REROLL_WORDS, ADANA_REFUSE_WORDS, YES_WORDS, NO_WORDS, isChatReplyExpired, startsWithReplyWord, CHAT_REPLY_TTL } from '../built/modules/talk/nickname.js';
+import { pickNickname, canBeName, NICKNAME_MAX_LENGTH, parseAdanaTarget, REROLL_WORDS, ADANA_REFUSE_WORDS, YES_WORDS, NO_WORDS, isChatReplyExpired, startsWithReplyWord, CHAT_REPLY_TTL } from '../built/modules/talk/nickname.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const hasConfig = existsSync(ROOT + 'config.json');
 
 const sequence = items => { let i = 0; return () => items[i++ % items.length]; };
 
-test('呼び名にできるのは、10文字以下で、記号を含まないあだ名', () => {
+test('呼び名にできるのは、15文字以下で、記号を含まないあだ名', () => {
+	assert.equal(NICKNAME_MAX_LENGTH, 15);
 	assert.equal(canBeName('伝説のカード'), true);
-	assert.equal(canBeName('あ'.repeat(10)), true);
-	assert.equal(canBeName('あ'.repeat(11)), false);
+	assert.equal(canBeName('あ'.repeat(15)), true);
+	assert.equal(canBeName('あ'.repeat(16)), false);
 	assert.equal(canBeName('@user'), false);
 	assert.equal(canBeName('ふたつ 空白'), false);
 });
 
 test('呼び名にできないあだ名と、すでに出したあだ名は飛ばして、次の候補を選ぶ', () => {
-	const gen = sequence(['@mention', 'あ'.repeat(11), '出したやつ', '新しいやつ']);
+	const gen = sequence(['@mention', 'あ'.repeat(16), '出したやつ', '新しいやつ']);
 	assert.equal(pickNickname(gen, ['出したやつ']), '新しいやつ');
 });
 
@@ -301,11 +302,12 @@ test('引き直すと、別のあだ名を提案し、出したあだ名と回�
 test('もう出せるあだ名がなければ、思い浮かばないと答えて、待ち受けをやめる', { skip: !hasConfig && 'config.json がない' }, async () => {
 	const { mod, serifs, subscribed, unsubscribed } = await setup();
 	const { genItemWithKeyword } = await import('../built/utils/gen-item-with-keyword.js');
+	const { safeForInterpolate } = await import('../built/utils/safe-for-interpolate.js');
 	const random = Math.random;
 	try {
 		// 乱数を固定すると、いつも同じあだ名しか出ない。それをすでに出したことにする
 		Math.random = () => 0.5;
-		const only = genItemWithKeyword([]);
+		const only = genItemWithKeyword([], Math.random, [], { maxLength: NICKNAME_MAX_LENGTH, filter: safeForInterpolate });
 		const replies = [];
 
 		const result = await mod.contextHook('u1', message('別の', replies), { name: only, seen: [only], rerolls: 4 });

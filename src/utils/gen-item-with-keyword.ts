@@ -36,6 +36,57 @@ export function getLearnedAdjectives(ai: 藍, learnedBefore = Infinity): string[
 }
 
 /**
+ * genItemWithKeyword() のオプション。
+ * maxLength を指定すると、結合後の長さが maxLength 以下に収まるように本体・修飾語を選ぶ
+ * (あだ名のように文字数制限がある用途で、長い語句が弾かれて偏るのを防ぐ)。
+ * 未指定時は従来どおりの乱数消費順と挙動を完全に保つ(おみくじの同日再現性のため)。
+ */
+export type GenItemOptions = {
+	/** 結合後の最大文字数 */
+	maxLength?: number;
+	/** 各パーツが満たすべき条件(例: safeForInterpolate) */
+	filter?: (text: string) => boolean;
+};
+
+function genItemWithMaxLength(
+	keywords: string[],
+	rng: () => number,
+	adjectives: string[],
+	maxLength: number,
+	filter?: (text: string) => boolean,
+): string {
+	const ok = (text: string) => filter == null || filter(text);
+	const keywordMax = Math.min(KEYWORD_MAX_LENGTH, maxLength);
+
+	// 本体(名詞)を先に決める
+	const useKeyword = rng() < KEYWORD_RATE;
+	const validKeywords = keywords.filter(k => k.length <= keywordMax && ok(k));
+	let noun: string;
+	if (useKeyword && validKeywords.length > 0) {
+		noun = validKeywords[Math.floor(rng() * validKeywords.length)];
+	} else {
+		const validItems = items.filter(it => it.length <= maxLength && ok(it));
+		// 条件を満たすアイテムが1つも無い場合は既存 genItem にフォールバック(呼び出し側の canBeName 等で検証される)
+		if (validItems.length === 0) return genItem(rng);
+		noun = validItems[Math.floor(rng() * validItems.length)];
+	}
+
+	const remain = maxLength - noun.length;
+
+	// 残り文字数に収まる学習済みイ形容詞があれば、一定確率で修飾語にする
+	const validAdjectives = adjectives.filter(adj => adj.length <= Math.min(KEYWORD_MAX_LENGTH, remain) && ok(adj));
+	if (validAdjectives.length > 0 && rng() < ADJECTIVE_RATE) {
+		return validAdjectives[Math.floor(rng() * validAdjectives.length)] + noun;
+	}
+
+	// 20% は修飾語なし。それ以外は残り文字数に収まる接頭辞を選ぶ
+	if (Math.floor(rng() * 5) === 0) return noun;
+	const validPrefixes = itemPrefixes.filter(p => p.length <= remain && ok(p));
+	if (validPrefixes.length === 0) return noun;
+	return validPrefixes[Math.floor(rng() * validPrefixes.length)] + noun;
+}
+
+/**
  * genItem() の代わりに使う。一定の確率で、学習した名詞・形容詞を使ったアイテム名を返す。
  * seedrandom の rng を渡した場合も、同じ keywords / adjectives なら同じ結果になる。
  */
@@ -43,7 +94,12 @@ export function genItemWithKeyword(
 	keywords: string[],
 	rng: () => number = Math.random,
 	adjectives: string[] = [],
+	options?: GenItemOptions,
 ): string {
+	if (options?.maxLength != null) {
+		return genItemWithMaxLength(keywords, rng, adjectives, options.maxLength, options.filter);
+	}
+
 	// これまでと同じ順番で引いて、これまでと同じ結果を作る
 	const useKeyword = rng() < KEYWORD_RATE;
 	const pick = rng();

@@ -12,7 +12,8 @@ import { isMaster } from '@/utils/is-master.js';
 import { replyWithMention } from '@/utils/reply-with-mention.js';
 import { acct } from '@/utils/acct.js';
 import type MasterNicknameModule from '@/modules/master-nickname/index.js';
-import { pickNickname, parseAdanaTarget, ADANA_WORDS, ADANA_REFUSE_WORDS, REROLL_WORDS, YES_WORDS, NO_WORDS, isChatReplyExpired, startsWithReplyWord } from './nickname.js';
+import { safeForInterpolate } from '@/utils/safe-for-interpolate.js';
+import { pickNickname, parseAdanaTarget, NICKNAME_MAX_LENGTH, ADANA_WORDS, ADANA_REFUSE_WORDS, REROLL_WORDS, YES_WORDS, NO_WORDS, isChatReplyExpired, startsWithReplyWord } from './nickname.js';
 import { resolveMasterNicknameSettings, checkMasterNicknameLimit, nextMasterNicknameUserRecord, describeRequester, masterLabel, masterMentionVisibility, masterNames, MasterNicknameSettings } from './master-nickname.js';
 
 export default class extends Module {
@@ -465,7 +466,10 @@ export default class extends Module {
 	private thinkNickname(msg: Message, exclude: readonly string[] = []): string | null {
 		const keywords = getLearnedKeywords(this.ai);
 		const adjectives = getLearnedAdjectives(this.ai);
-		const item = pickNickname(() => genItemWithKeyword(keywords, Math.random, adjectives), exclude);
+		const item = pickNickname(
+			() => genItemWithKeyword(keywords, Math.random, adjectives, { maxLength: NICKNAME_MAX_LENGTH, filter: safeForInterpolate }),
+			exclude,
+		);
 		if (item == null) replyWithMention(msg, serifs.core.adana('', msg.friend.name));
 		return item;
 	}
