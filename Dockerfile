@@ -32,15 +32,18 @@ RUN if [ $enable_sudachi -ne 0 ]; then apt-get update \
   && /opt/sudachi/bin/pip install --no-cache-dir sudachipy==$sudachipy_version sudachidict_full==$sudachidict_version \
   && ln -s /opt/sudachi/bin/sudachipy /usr/local/bin/sudachipy; fi
 
-COPY . /ai
-
 WORKDIR /ai
-# 依存は package-lock.json のとおりに入れる(入れられなければ失敗させる)。型エラーはビルド成果物の有無で判定する
-RUN npm ci && (npm run build || test -f ./built/index.js)
+# 依存は package-lock.json のとおりに入れる(入れられなければ失敗させる)。先に依存だけ入れてキャッシュを効かせる
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci
+
+COPY . .
+# 型エラーはビルド成果物の有無で判定する
+RUN npm run build || test -f ./built/index.js
 
 # 実行は一般ユーザーで行う。書き込めるのは data/ だけ
 RUN mkdir -p /ai/data && chown node:node /ai/data
 USER node
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD npm start
+CMD ["node", "./built"]

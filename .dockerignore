@@ -8,6 +8,7 @@ docker-compose.yml
 LICENSE
 
 node_modules/
+built/
 test/
 data/
 .vscode/
