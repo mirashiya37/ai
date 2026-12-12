@@ -4,7 +4,7 @@
 書き方の見本は `example.json`、各項目の型は `src/config.ts`。**変えたら、Bot を再起動する**
 (Docker は `docker compose up -d --force-recreate`。`restart` では反映されないことがある)。
 
-真偽値は `true` / `false`(二重引用符は付けない)。数値は、数でも、数字の文字列(`"0.5"`)でもよい項目がある(下の表)。
+真偽値と数値は二重引用符を付けずに書く(`true` / `false`、`0.6` など。`aichatRandomTalkProbability`・`aichatRandomTalkIntervalMinutes` のみ文字列でもよい)。
 ドキュメントやコミットには、実際の値(接続先、ユーザー名、トークンなど)を書かない。
 
 ## 接続と基本
@@ -63,7 +63,6 @@
 | `masterNicknameUpdateName` | `false` | `true` で、考えたあだ名を、マスターの呼び名にする |
 | `masterNicknamePerUserDaily` | `1` | 同じ人が1日(日本時間の0時区切り)に頼める回数。`0` で制限しない |
 | `masterNicknameIntervalMinutes` | `180` | マスターに伝える間隔(**分**)。誰からの依頼でもまとめて数える。`0` で制限しない |
-| `masterNicknameIntervalHours` | なし | 以前の書き方(時間)。`masterNicknameIntervalMinutes` が無いときだけ使う(時間 × 60 分)。新しく書くなら `masterNicknameIntervalMinutes` を使う |
 | `masterRenameEnabled` | `false` | `true` で、マスターの Misskey の表示名を、頼まれたあだ名に変える機能を使えるようにする。実際に使うには、マスターがチャットで許可(`/nickname rename setup`)してオン(`/nickname rename on`)にする |
 | `masterRenameMode` | `approval` | 表示名を変える方式。`approval`(マスターが承認してから)、`immediate`(すぐ) |
 | `masterRenameApprovalMinutes` | `60` | 承認を待つ時間(分) |

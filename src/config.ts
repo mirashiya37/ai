@@ -6,7 +6,7 @@ type Config = {
 	wsUrl: string;
 	apiUrl: string;
 	keywordEnabled: boolean;
-	keywordProperRate?: number | string;
+	keywordProperRate?: number;
 	reversiEnabled: boolean;
 	notingEnabled: boolean;
 	chartEnabled: boolean;
@@ -29,16 +29,14 @@ type Config = {
 	masterNicknameNotify?: 'off' | 'mention' | 'chat';
 	masterNicknameMentionVisibility?: 'public' | 'home' | 'specified';
 	masterNicknameUpdateName?: boolean;
-	masterNicknamePerUserDaily?: number | string;
-	masterNicknameIntervalMinutes?: number | string;
-	/** 以前の書き方(時間)。masterNicknameIntervalMinutes があれば、そちらを使う */
-	masterNicknameIntervalHours?: number | string;
+	masterNicknamePerUserDaily?: number;
+	masterNicknameIntervalMinutes?: number;
 	/** マスターの表示名を、頼まれたあだ名に変える機能を使えるようにするか(既定 false。オンオフはコマンドで) */
 	masterRenameEnabled?: boolean;
 	/** 表示名を変える方式。approval(既定): 承認してから、immediate: すぐ */
 	masterRenameMode?: 'approval' | 'immediate';
 	/** 承認を待つ時間(分。既定 60) */
-	masterRenameApprovalMinutes?: number | string;
+	masterRenameApprovalMinutes?: number;
 };
 
 import config from '../config.json' with { type: 'json' };

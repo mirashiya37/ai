@@ -50,10 +50,10 @@ test('同じ種類の中では、長い語が選ばれやすい', () => {
 	assert.ok(long > short * 2, `long ${long}, short ${short}`);
 });
 
-test('resolveProperRate は 0〜1 の数(文字列も可)だけを受け、それ以外は初期値にする', () => {
+test('resolveProperRate は 0〜1 の数だけを受け、それ以外は初期値にする', () => {
 	assert.equal(DEFAULT_PROPER_RATE, 0.6);
-	for (const [value, expected] of [[0.6, 0.6], ['0.7', 0.7], [0, 0], [1, 1]]) assert.equal(resolveProperRate(value), expected);
-	for (const value of [1.5, -0.1, 'abc', '', undefined, null, NaN]) assert.equal(resolveProperRate(value), DEFAULT_PROPER_RATE);
+	for (const [value, expected] of [[0.6, 0.6], [0.7, 0.7], [0, 0], [1, 1]]) assert.equal(resolveProperRate(value), expected);
+	for (const value of [1.5, -0.1, '0.7', 'abc', '', undefined, null, NaN]) assert.equal(resolveProperRate(value), DEFAULT_PROPER_RATE);
 });
 
 test('{ token, noteId } 形式の候補を渡したとき、選ばれたトークン元のオブジェクトがそのまま返る', () => {

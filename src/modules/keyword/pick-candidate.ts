@@ -4,10 +4,9 @@ import { kindOf } from './token-filter.js';
 /** 固有名詞を覚える確率の初期値(config.json の keywordProperRate で変える) */
 export const DEFAULT_PROPER_RATE = 0.6;
 
-/** 0〜1 の数でなければ初期値にする(config.json には文字列で書かれることもあるので、数に直す) */
+/** 0〜1 の数でなければ初期値にする */
 export function resolveProperRate(value: unknown): number {
-	const rate = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-	return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 && rate <= 1 ? rate : DEFAULT_PROPER_RATE;
+	return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_PROPER_RATE;
 }
 
 /**

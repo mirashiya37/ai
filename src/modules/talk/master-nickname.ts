@@ -34,19 +34,9 @@ const DEFAULT_MENTION_VISIBILITY: MasterNicknameMentionVisibility = 'public';
 const DEFAULT_PER_USER_DAILY = 1;
 const DEFAULT_INTERVAL_MINUTES = 180;
 
-/** 0 以上の数か、数を表す文字列なら数にする。それ以外は既定値 */
+/** 0 以上の数ならそのまま返し、それ以外は既定値 */
 function toNumber(value: unknown, fallback: number): number {
-	const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-	return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : fallback;
-}
-
-/**
- * マスターに伝える間隔(分)。masterNicknameIntervalMinutes を使う。
- * 以前の masterNicknameIntervalHours(時間)だけが書かれているときは、それを分にして使う
- */
-function intervalMinutes(config: { masterNicknameIntervalMinutes?: unknown; masterNicknameIntervalHours?: unknown }): number {
-	const hours = toNumber(config.masterNicknameIntervalHours, NaN);
-	return toNumber(config.masterNicknameIntervalMinutes, Number.isNaN(hours) ? DEFAULT_INTERVAL_MINUTES : hours * 60);
+	return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
 /**
@@ -77,7 +67,6 @@ export function resolveMasterNicknameSettings(config: {
 	masterNicknameUpdateName?: unknown;
 	masterNicknamePerUserDaily?: unknown;
 	masterNicknameIntervalMinutes?: unknown;
-	masterNicknameIntervalHours?: unknown;
 }, overrides: MasterNicknameOverrides = {}, renameActive = false): MasterNicknameSettings | null {
 	if (!config.master) return null;
 	if (overrides.enabled === false) return null;
@@ -97,7 +86,7 @@ export function resolveMasterNicknameSettings(config: {
 			?? (config.masterNicknameMentionVisibility === 'public' || config.masterNicknameMentionVisibility === 'home' || config.masterNicknameMentionVisibility === 'specified' ? config.masterNicknameMentionVisibility : DEFAULT_MENTION_VISIBILITY),
 		updateName,
 		perUserDaily: overrides.perUserDaily ?? toNumber(config.masterNicknamePerUserDaily, DEFAULT_PER_USER_DAILY),
-		interval: (overrides.intervalMinutes ?? intervalMinutes(config)) * 1000 * 60,
+		interval: (overrides.intervalMinutes ?? toNumber(config.masterNicknameIntervalMinutes, DEFAULT_INTERVAL_MINUTES)) * 1000 * 60,
 	};
 }
 

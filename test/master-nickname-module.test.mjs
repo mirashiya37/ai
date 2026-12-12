@@ -46,7 +46,7 @@ async function setup(settings = {}) {
 	const Talk = (await import('../built/modules/talk/index.js')).default;
 
 	const saved = {};
-	const all = { master: 'boss', masterNicknameNames: ['ご主人'], masterNicknameNotify: 'chat', masterNicknameUpdateName: true, masterNicknamePerUserDaily: 0, masterNicknameIntervalMinutes: 0, masterNicknameIntervalHours: undefined, masterNicknameMentionVisibility: undefined, masterRenameEnabled: true, masterRenameMode: undefined, masterRenameApprovalMinutes: undefined, ...settings };
+	const all = { master: 'boss', masterNicknameNames: ['ご主人'], masterNicknameNotify: 'chat', masterNicknameUpdateName: true, masterNicknamePerUserDaily: 0, masterNicknameIntervalMinutes: 0, masterNicknameMentionVisibility: undefined, masterRenameEnabled: true, masterRenameMode: undefined, masterRenameApprovalMinutes: undefined, ...settings };
 	for (const [key, value] of Object.entries(all)) { saved[key] = config[key]; config[key] = value; }
 	const restore = () => { for (const [key, value] of Object.entries(saved)) config[key] = value; };
 

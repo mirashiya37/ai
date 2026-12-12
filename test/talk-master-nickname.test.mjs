@@ -19,17 +19,18 @@ test('マスターのユーザー名が無いか、呼び名にも表示名に�
 	assert.equal(resolveMasterNicknameSettings({ master: 'm', masterNicknameNotify: 'unknown' }), null, '知らない値はオフ');
 });
 
-test('設定の既定値と、文字列で書いた数', () => {
+test('設定の既定値と数値の解釈', () => {
 	assert.deepEqual(resolveMasterNicknameSettings({ master: 'm', masterNicknameNotify: 'mention', masterNicknameUpdateName: true }), {
 		username: 'm', names: [], notify: 'mention', mentionVisibility: 'public', updateName: true, perUserDaily: 1, interval: 3 * HOUR,
 	});
 	assert.deepEqual(resolveMasterNicknameSettings({
 		master: 'm', masterNicknameNames: ['マスター', '', 1, 'ご主人'], masterNicknameNotify: 'off', masterNicknameUpdateName: true,
-		masterNicknamePerUserDaily: '2', masterNicknameIntervalHours: '0.5',
+		masterNicknamePerUserDaily: 2, masterNicknameIntervalMinutes: 30,
 	}), {
 		username: 'm', names: ['マスター', 'ご主人'], notify: 'off', mentionVisibility: 'public', updateName: true, perUserDaily: 2, interval: 0.5 * HOUR,
 	}, '伝えなくても、呼び名にするなら使う');
-	assert.equal(resolveMasterNicknameSettings({ master: 'm', masterNicknameNotify: 'chat', masterNicknameUpdateName: true, masterNicknameIntervalHours: -1 }).interval, 3 * HOUR, '負の数は既定値');
+	assert.equal(resolveMasterNicknameSettings({ master: 'm', masterNicknameNotify: 'chat', masterNicknameUpdateName: true, masterNicknameIntervalMinutes: -1 }).interval, 3 * HOUR, '負の数は既定値');
+	assert.equal(resolveMasterNicknameSettings({ master: 'm', masterNicknameNotify: 'chat', masterNicknameUpdateName: true, masterNicknamePerUserDaily: '2' }).perUserDaily, 1, '文字列は既定値');
 });
 
 test('同じ人は1日の回数まで。日付が変わればまた頼める', () => {
@@ -143,7 +144,7 @@ test('通知と返事でマスターを呼ぶ言い方は、masterNicknameNames 
 	assert.equal(masterLabel({ names: ['ご主人', 'マスター'] }), 'ご主人');
 	assert.equal(masterLabel({ names: [] }), 'ご主人様');
 
-	const { mod, ai, calls, serifs, restore } = await setup({ master: 'boss', masterNicknameNames: ['ご主人', 'マスター'], masterNicknameNotify: 'chat', masterNicknameUpdateName: true, masterNicknamePerUserDaily: 0, masterNicknameIntervalHours: 0 });
+	const { mod, ai, calls, serifs, restore } = await setup({ master: 'boss', masterNicknameNames: ['ご主人', 'マスター'], masterNicknameNotify: 'chat', masterNicknameUpdateName: true, masterNicknamePerUserDaily: 0, masterNicknameIntervalMinutes: 0 });
 	try {
 		const replies = [];
 		mod.adana(message(ai, 'マスターのあだ名', replies));
@@ -191,19 +192,14 @@ test('コマンドで変えた設定は、config.json より優先する。off �
 	assert.equal(resolveMasterNicknameSettings({}, { enabled: true }, true), null, 'master が無ければ使わない');
 });
 
-test('マスターに伝える間隔は分で指定する。以前の時間の指定も使える(分があれば分が先)', () => {
+test('マスターに伝える間隔は分で指定する', () => {
 	const interval = config => resolveMasterNicknameSettings({ master: 'm', masterNicknameNotify: 'mention', masterNicknameUpdateName: true, ...config }).interval;
 	const MINUTE = 60 * 1000;
 	assert.equal(interval({}), 180 * MINUTE, '既定は180分(3時間)');
 	assert.equal(interval({ masterNicknameIntervalMinutes: 30 }), 30 * MINUTE);
-	assert.equal(interval({ masterNicknameIntervalMinutes: '45' }), 45 * MINUTE, '文字列でもよい');
 	assert.equal(interval({ masterNicknameIntervalMinutes: 0 }), 0, '0 は制限しない');
-	assert.equal(interval({ masterNicknameIntervalHours: 2 }), 120 * MINUTE, '以前の時間の指定');
-	assert.equal(interval({ masterNicknameIntervalHours: 0.5 }), 30 * MINUTE);
-	assert.equal(interval({ masterNicknameIntervalMinutes: 10, masterNicknameIntervalHours: 5 }), 10 * MINUTE, '分が先');
-	assert.equal(interval({ masterNicknameIntervalMinutes: 0, masterNicknameIntervalHours: 5 }), 0, '分が 0 なら 0');
 	assert.equal(interval({ masterNicknameIntervalMinutes: -1 }), 180 * MINUTE, '負の数は既定値');
-	assert.equal(interval({ masterNicknameIntervalMinutes: 'abc', masterNicknameIntervalHours: 1 }), 60 * MINUTE, '分が使えない値なら、時間の指定を見る');
+	assert.equal(interval({ masterNicknameIntervalMinutes: '45' }), 180 * MINUTE, '文字列は既定値');
 });
 
 test('メンションの公開範囲の上限の設定: 既定は public(これまでどおり)。知らない値は既定', () => {
@@ -218,7 +214,7 @@ test('メンションの公開範囲の上限の設定: 既定は public(これ�
 
 test('メンション: 公開で頼まれたら、既定では公開のまま。上限を決めると、そこまでに狭める', { skip: !hasConfig && 'config.json がない' }, async () => {
 	for (const [cap, expected] of [[undefined, 'public'], ['public', 'public'], ['home', 'home'], ['specified', 'specified']]) {
-		const { mod, ai, calls, restore } = await setup({ master: 'boss', masterNicknameNames: ['マスター'], masterNicknameNotify: 'mention', masterNicknameUpdateName: true, masterNicknameMentionVisibility: cap, masterNicknamePerUserDaily: 0, masterNicknameIntervalHours: 0 });
+		const { mod, ai, calls, restore } = await setup({ master: 'boss', masterNicknameNames: ['マスター'], masterNicknameNotify: 'mention', masterNicknameUpdateName: true, masterNicknameMentionVisibility: cap, masterNicknamePerUserDaily: 0, masterNicknameIntervalMinutes: 0 });
 		try {
 			mod.adana(message(ai, 'マスターのあだ名', [], { visibility: 'public' }));
 			await tick();
@@ -253,7 +249,7 @@ test('メンション: 頼んだ人の投稿への返信で、マスターにメ
 });
 
 test('メンション: フォロワー限定・チャットで頼まれたら、頼んだ人とマスターだけのダイレクト投稿にする', { skip: !hasConfig && 'config.json がない' }, async () => {
-	const { mod, ai, calls, restore } = await setup({ master: 'boss', masterNicknameNames: ['マスター'], masterNicknameNotify: 'mention', masterNicknameUpdateName: true, masterNicknameIntervalHours: 0 });
+	const { mod, ai, calls, restore } = await setup({ master: 'boss', masterNicknameNames: ['マスター'], masterNicknameNotify: 'mention', masterNicknameUpdateName: true, masterNicknameIntervalMinutes: 0 });
 	try {
 		mod.adana(message(ai, 'マスターのあだ名', [], { visibility: 'followers' }));
 		await tick();
@@ -272,7 +268,7 @@ test('メンション: フォロワー限定・チャットで頼まれたら、
 });
 
 test('メンション: チャットで頼まれたら、チャットにも「伝えておきました」と返す。返事が失敗しても、伝えたことにする', { skip: !hasConfig && 'config.json がない' }, async () => {
-	const { mod, ai, calls, serifs, restore } = await setup({ master: 'boss', masterNicknameNames: ['マスター'], masterNicknameNotify: 'mention', masterNicknameUpdateName: true, masterNicknameIntervalHours: 0, masterNicknamePerUserDaily: 0 });
+	const { mod, ai, calls, serifs, restore } = await setup({ master: 'boss', masterNicknameNames: ['マスター'], masterNicknameNotify: 'mention', masterNicknameUpdateName: true, masterNicknameIntervalMinutes: 0, masterNicknamePerUserDaily: 0 });
 	try {
 		const replies = [];
 		mod.adana(message(ai, 'マスターのあだ名', replies, { isChat: true }));

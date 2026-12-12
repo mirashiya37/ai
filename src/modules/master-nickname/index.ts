@@ -123,8 +123,8 @@ export default class extends Module {
 	}
 
 	private approvalMinutes(): number {
-		const n = Number(config.masterRenameApprovalMinutes);
-		return config.masterRenameApprovalMinutes != null && Number.isFinite(n) && n > 0 ? n : DEFAULT_APPROVAL_MINUTES;
+		const n = config.masterRenameApprovalMinutes;
+		return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : DEFAULT_APPROVAL_MINUTES;
 	}
 
 	/** 承認を待っているものが、期限内か */
