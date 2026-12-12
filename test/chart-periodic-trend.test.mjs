@@ -153,11 +153,11 @@ async function runDailyPost({ failUpload = false, keywords = [] } = {}) {
 	return env;
 }
 
-test('日次チャート投稿: ランキング画像の有無と失敗で本文(post / postWithTrend)を切り替える', { skip: skipReason }, async () => {
+test('日次チャート投稿: ランキング画像の有無と失敗で本文(post / postWithTrend)を切り替え、フォールバックはMFM無害化する', { skip: skipReason }, async () => {
 	const serifs = (await import('../built/serifs.js')).default;
 	const dailyKeywords = [
-		{ id: 'd1', keywords: ['東京', 'Misskey'] },
-		{ id: 'd2', keywords: ['東京', 'Misskey'] },
+		{ id: 'd1', keywords: ['東京', '@user'] },
+		{ id: 'd2', keywords: ['東京', '@user'] },
 	];
 
 	// 1) 該当語句0件 → post + 画像1枚
@@ -171,11 +171,11 @@ test('日次チャート投稿: ランキング画像の有無と失敗で本文
 	assert.equal(ok.posts.length, 1);
 	assert.equal(ok.posts[0].text, serifs.chart.postWithTrend);
 	assert.deepEqual(ok.posts[0].fileIds, ['chart-file', 'file-1']);
-	assert.equal(ok.apiCalls[0].params.comment, `${serifs.chart.trendTitle.daily}: 1. Misskey(2件) / 1. 東京(2件)`);
+	assert.equal(ok.apiCalls[0].params.comment, `${serifs.chart.trendTitle.daily}: 1. @user(2件) / 1. 東京(2件)`);
 
-	// 3) アップロード失敗 → post + フォールバック文 + 画像1枚
+	// 3) アップロード失敗 → post + フォールバック文(MFM無害化済み) + 画像1枚
 	const failed = await runDailyPost({ failUpload: true, keywords: dailyKeywords });
 	assert.equal(failed.posts.length, 1);
-	assert.equal(failed.posts[0].text, serifs.chart.post + '\n\n' + serifs.chart.trend(['Misskey', '東京']));
+	assert.equal(failed.posts[0].text, serifs.chart.post + '\n\n' + serifs.chart.trend(['＠user', '東京']));
 	assert.deepEqual(failed.posts[0].fileIds, ['chart-file']);
 });

@@ -74,7 +74,7 @@ export default class extends Module {
 				fileIds.push(rankingFile.id);
 			} catch (e) {
 				this.log(`Failed to upload trend ranking: ${e}`);
-				trendText = '\n\n' + serifs.chart.trend(trend.slice(0, 5).map(t => t.keyword));
+				trendText = '\n\n' + serifs.chart.trend(trend.slice(0, 5).map(t => neutralizeMfm(t.keyword)));
 			}
 		}
 
