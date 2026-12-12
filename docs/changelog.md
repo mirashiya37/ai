@@ -3,6 +3,18 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk5.0.0
+
+破壊的変更
+
+- 語句の学習(`keyword`)の形態素解析を Sudachi(SudachiDict full)専用に一本化した([morph-analyzer.md](morph-analyzer.md))。
+  - MeCab との切り替えと `config.json` の `morphAnalyzer`・`sudachiDict` を廃止した(`config.json` に残っていても無視される)。
+  - `Dockerfile` から MeCab インストールと `enable_mecab` / `enable_sudachi` 分岐を削除し、起動ログ・日次レポートの形態素解析種別の出力も削除した。
+- 後方互換用の旧設定と独自数値設定の文字列パースを廃止した([config.md](config.md))。
+  - `masterNicknameIntervalHours` を廃止した。
+  - `keywordProperRate`・`masterNicknamePerUserDaily`・`masterNicknameIntervalMinutes`・`masterRenameApprovalMinutes` は数値型のみ受け付けるようにした。
+  - 移行: `config.json` でこれらの数値を文字列として書いている場合は引用符を外し、`masterNicknameIntervalHours` を使っている場合は「時間 × 60」で `masterNicknameIntervalMinutes` に書き換える。
+
 ## 2.0.1-mk4.8.0
 
 機能追加

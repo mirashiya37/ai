@@ -1,5 +1,5 @@
 {
-	"_v": "2.0.1-mk4.8.0",
+	"_v": "2.0.1-mk5.0.0",
 	"type": "module",
 	"main": "./built/index.js",
 	"scripts": {
