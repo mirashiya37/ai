@@ -1,4 +1,4 @@
-// チャート: 23時統一の日次・週次・月次ランキングまとめ投稿(src/modules/chart/index.ts)
+// チャート: 22時台の投稿数チャートと23時台の日次・週次・月次ランキングまとめ投稿(src/modules/chart/index.ts)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -18,6 +18,7 @@ async function createChartEnv({ failUpload = false, failPost = false, onPost = n
 	const uploaded = [];
 	const apiCalls = [];
 	const posts = [];
+	let genChartCalls = 0;
 	let shouldFailPost = failPost;
 
 	const ai = {
@@ -47,7 +48,10 @@ async function createChartEnv({ failUpload = false, failPost = false, onPost = n
 	mod.init(ai);
 	// @bindThis のメソッドには直接代入せず Object.defineProperty で差し替える
 	Object.defineProperty(mod, 'genChart', {
-		value: async () => ({ id: 'chart-file' }),
+		value: async () => {
+			genChartCalls++;
+			return { id: 'chart-file' };
+		},
 		configurable: true,
 	});
 
@@ -57,6 +61,9 @@ async function createChartEnv({ failUpload = false, failPost = false, onPost = n
 		uploaded,
 		apiCalls,
 		posts,
+		get genChartCalls() {
+			return genChartCalls;
+		},
 		isLastDayOfMonth,
 		countKeywords,
 		peekTrendWithCount,
@@ -76,21 +83,106 @@ test('isLastDayOfMonth は月末日(うるう年2月29日・平年2月28日・30
 	assert.equal(isLastDayOfMonth(new Date(2026, 4, 31, 23, 0)), true);  // 5月31日
 });
 
-test('23時台以外は投稿しない(22時台も含む)', { skip: skipReason }, async () => {
+test('22時台・23時台以外は投稿しない', { skip: skipReason }, async () => {
 	const { ai, mod, uploaded, posts, countKeywords, peekTrendWithCount } = await createChartEnv();
 	countKeywords(ai, [
 		{ id: 'n1', keywords: ['東京'] },
 		{ id: 'n2', keywords: ['東京'] },
 	]);
 
-	await mod.post(new Date(2026, 4, 11, 22, 0));
+	await mod.post(new Date(2026, 4, 11, 21, 59));
 	await mod.post(new Date(2026, 4, 11, 0, 0));
 	assert.equal(posts.length, 0);
 	assert.equal(uploaded.length, 0);
 	assert.deepEqual(peekTrendWithCount(ai, 10, 2, 'daily'), [{ keyword: '東京', count: 2 }]);
 });
 
-test('平日23時台: 該当語句の有無と画像アップロード失敗で本文(post / postWithTrend)を切り替え、フォールバックはMFM無害化する', { skip: skipReason }, async () => {
+test('22時台は投稿数チャートのみを単独投稿し、ランキング集計には触れない', { skip: skipReason }, async () => {
+	const serifs = (await import('../built/serifs.js')).default;
+	const env = await createChartEnv();
+	env.countKeywords(env.ai, [
+		{ id: 'n1', keywords: ['東京'] },
+		{ id: 'n2', keywords: ['東京'] },
+	]);
+
+	await env.mod.post(new Date(2026, 4, 11, 22, 0));
+	assert.equal(env.posts.length, 1);
+	assert.equal(env.posts[0].text, serifs.chart.post);
+	assert.deepEqual(env.posts[0].fileIds, ['chart-file']);
+	assert.equal(env.uploaded.length, 0);
+	assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 2, 'daily'), [{ keyword: '東京', count: 2 }]);
+
+	// 同日22時台にもう一度呼ばれても重複投稿しない
+	await env.mod.post(new Date(2026, 4, 11, 22, 10));
+	assert.equal(env.posts.length, 1);
+	assert.equal(env.genChartCalls, 1);
+});
+
+test('22時台の投稿数チャートが連続失敗しても最大4回で打ち切り、23時台のランキング投稿には影響しない', { skip: skipReason }, async () => {
+	const serifs = (await import('../built/serifs.js')).default;
+	const env = await createChartEnv({ failPost: true });
+	env.countKeywords(env.ai, [
+		{ id: 'n1', keywords: ['東京'] },
+		{ id: 'n2', keywords: ['東京'] },
+	]);
+
+	for (let i = 0; i < 5; i++) {
+		await env.mod.post(new Date(2026, 4, 11, 22, i * 3));
+	}
+	assert.equal(env.genChartCalls, 4);
+	assert.equal(env.posts.length, 0);
+
+	// 23時台は独立したキーで投稿できる
+	env.setFailPost(false);
+	await env.mod.post(new Date(2026, 4, 11, 23, 0));
+	assert.equal(env.posts.length, 1);
+	assert.equal(env.posts[0].text, serifs.chart.trendPost);
+	assert.deepEqual(env.posts[0].fileIds, ['file-1']);
+});
+
+test('22時台の投稿数チャートが1回失敗したあと再試行で成功したら重複投稿しない', { skip: skipReason }, async () => {
+	const serifs = (await import('../built/serifs.js')).default;
+	const env = await createChartEnv({ failPost: true });
+
+	await env.mod.post(new Date(2026, 4, 11, 22, 0));
+	assert.equal(env.posts.length, 0);
+	assert.equal(env.genChartCalls, 1);
+
+	env.setFailPost(false);
+	await env.mod.post(new Date(2026, 4, 11, 22, 3));
+	assert.equal(env.posts.length, 1);
+	assert.equal(env.posts[0].text, serifs.chart.post);
+	assert.deepEqual(env.posts[0].fileIds, ['chart-file']);
+
+	await env.mod.post(new Date(2026, 4, 11, 22, 6));
+	assert.equal(env.posts.length, 1);
+	assert.equal(env.genChartCalls, 2);
+});
+
+test('日曜23時台に日次が0件で週次だけ該当語句がある場合は週次画像1枚で投稿し日次もリセットする', { skip: skipReason }, async () => {
+	const serifs = (await import('../built/serifs.js')).default;
+	const { takeTrendSnapshot } = await import('../built/utils/keyword-trend.js');
+	const env = await createChartEnv();
+	env.countKeywords(env.ai, [
+		{ id: 'w1', keywords: ['YouTube'] },
+		{ id: 'w2', keywords: ['YouTube'] },
+	]);
+	// 日次だけ先にリセットし、1件だけの語句を残す(日次は0件、週次のみ2件)
+	takeTrendSnapshot(env.ai, 10, 2, 'daily');
+	env.countKeywords(env.ai, [{ id: 'd1', keywords: ['一回だけ'] }]);
+
+	// 2026-05-10 は日曜日(月末ではない)
+	await env.mod.post(new Date(2026, 4, 10, 23, 0));
+
+	assert.equal(env.posts.length, 1);
+	assert.equal(env.posts[0].text, serifs.chart.trendPost);
+	assert.deepEqual(env.posts[0].fileIds, ['file-1']);
+	assert.deepEqual(env.uploaded.map(u => u.filename), ['trend-ranking-weekly.png']);
+	assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 1, 'daily'), []);
+	assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 2, 'weekly'), []);
+});
+
+test('平日23時台: 該当語句0件なら投稿せず、あれば日次ランキングのみを投稿する(アップロード失敗時はフォールバック文のみ)', { skip: skipReason }, async () => {
 	const serifs = (await import('../built/serifs.js')).default;
 	const weekday = new Date(2026, 4, 11, 23, 0); // 月曜(月末ではない)
 	const dailyKeywords = [
@@ -98,20 +190,22 @@ test('平日23時台: 該当語句の有無と画像アップロード失敗で�
 		{ id: 'd2', keywords: ['東京', '@user'] },
 	];
 
-	// 1) 該当語句0件 → post + 画像1枚
+	// 1) 該当語句0件 → 投稿しない(1件だけの語句もリセットされる)
 	const empty = await createChartEnv();
+	empty.countKeywords(empty.ai, [{ id: 's1', keywords: ['一回だけ'] }]);
 	await empty.mod.post(weekday);
-	assert.equal(empty.posts.length, 1);
-	assert.equal(empty.posts[0].text, serifs.chart.post);
-	assert.deepEqual(empty.posts[0].fileIds, ['chart-file']);
+	assert.equal(empty.posts.length, 0);
+	assert.equal(empty.genChartCalls, 0);
+	assert.deepEqual(empty.peekTrendWithCount(empty.ai, 10, 1, 'daily'), []);
 
-	// 2) アップロード成功 → postWithTrend + 画像2枚(チャート + 日次)
+	// 2) アップロード成功 → trendPost + 画像1枚(日次のみ)
 	const ok = await createChartEnv();
 	ok.countKeywords(ok.ai, dailyKeywords);
 	await ok.mod.post(weekday);
 	assert.equal(ok.posts.length, 1);
-	assert.equal(ok.posts[0].text, serifs.chart.postWithTrend);
-	assert.deepEqual(ok.posts[0].fileIds, ['chart-file', 'file-1']);
+	assert.equal(ok.genChartCalls, 0);
+	assert.equal(ok.posts[0].text, serifs.chart.trendPost);
+	assert.deepEqual(ok.posts[0].fileIds, ['file-1']);
 	assert.equal(ok.uploaded[0].filename, 'trend-ranking.png');
 	assert.equal(ok.apiCalls[0].params.comment, `${serifs.chart.trendTitle.daily}: 1. 東京(2件) / 1. @user(2件)`);
 
@@ -119,16 +213,16 @@ test('平日23時台: 該当語句の有無と画像アップロード失敗で�
 	await ok.mod.post(new Date(2026, 4, 11, 23, 10));
 	assert.equal(ok.posts.length, 1);
 
-	// 3) アップロード失敗 → post + フォールバック文(MFM無害化済み) + 画像1枚
+	// 3) アップロード失敗 → フォールバック文のみ(MFM無害化済み・fileIdsなし)
 	const failed = await createChartEnv({ failUpload: true });
 	failed.countKeywords(failed.ai, dailyKeywords);
 	await failed.mod.post(weekday);
 	assert.equal(failed.posts.length, 1);
-	assert.equal(failed.posts[0].text, serifs.chart.post + '\n\n' + serifs.chart.trend(['東京', '＠user']));
-	assert.deepEqual(failed.posts[0].fileIds, ['chart-file']);
+	assert.equal(failed.posts[0].text, serifs.chart.trend(['東京', '＠user']));
+	assert.equal(failed.posts[0].fileIds, undefined);
 });
 
-test('日曜23時台はチャート+日次+週次を1ノート(3枚)にまとめて投稿し、週次・日次のカウントをリセットする', { skip: skipReason }, async () => {
+test('日曜23時台は日次+週次を1ノート(2枚)にまとめて投稿し、週次・日次のカウントをリセットする', { skip: skipReason }, async () => {
 	const serifs = (await import('../built/serifs.js')).default;
 	const { ai, mod, uploaded, apiCalls, posts, countKeywords, peekTrendWithCount } = await createChartEnv();
 	countKeywords(ai, [
@@ -141,8 +235,8 @@ test('日曜23時台はチャート+日次+週次を1ノート(3枚)にまとめ
 	await mod.post(new Date(2026, 4, 10, 23, 5));
 
 	assert.equal(posts.length, 1);
-	assert.equal(posts[0].text, serifs.chart.postWithTrend);
-	assert.deepEqual(posts[0].fileIds, ['chart-file', 'file-1', 'file-2']);
+	assert.equal(posts[0].text, serifs.chart.trendPost);
+	assert.deepEqual(posts[0].fileIds, ['file-1', 'file-2']);
 	assert.deepEqual(uploaded.map(u => u.filename), ['trend-ranking.png', 'trend-ranking-weekly.png']);
 	assert.equal(apiCalls[1].params.comment, '今週MiyaraKeyでよく見かけた言葉: 1. YouTube(3件) / 2. 東京(2件)');
 	assert.deepEqual(peekTrendWithCount(ai, 10, 2, 'daily'), []);
@@ -151,7 +245,7 @@ test('日曜23時台はチャート+日次+週次を1ノート(3枚)にまとめ
 	assert.equal(peekTrendWithCount(ai, 10, 2, 'monthly').length, 2);
 });
 
-test('日曜かつ月末日23時台はチャート+日次+週次+月次を1ノート(4枚)にまとめて投稿する', { skip: skipReason }, async () => {
+test('日曜かつ月末日23時台は日次+週次+月次を1ノート(3枚)にまとめて投稿する', { skip: skipReason }, async () => {
 	const serifs = (await import('../built/serifs.js')).default;
 	const { ai, mod, uploaded, apiCalls, posts, countKeywords, peekTrendWithCount } = await createChartEnv();
 	countKeywords(ai, [
@@ -163,8 +257,8 @@ test('日曜かつ月末日23時台はチャート+日次+週次+月次を1ノ�
 	await mod.post(new Date(2026, 4, 31, 23, 0));
 
 	assert.equal(posts.length, 1);
-	assert.equal(posts[0].text, serifs.chart.postWithTrend);
-	assert.deepEqual(posts[0].fileIds, ['chart-file', 'file-1', 'file-2', 'file-3']);
+	assert.equal(posts[0].text, serifs.chart.trendPost);
+	assert.deepEqual(posts[0].fileIds, ['file-1', 'file-2', 'file-3']);
 	assert.deepEqual(uploaded.map(u => u.filename), [
 		'trend-ranking.png',
 		'trend-ranking-weekly.png',
@@ -176,8 +270,7 @@ test('日曜かつ月末日23時台はチャート+日次+週次+月次を1ノ�
 	assert.deepEqual(peekTrendWithCount(ai, 10, 2, 'monthly'), []);
 });
 
-test('月末日23時台の画像アップロード失敗時は日次・月次のフォールバック文(MFM無害化)をまとめて本文に添える', { skip: skipReason }, async () => {
-	const serifs = (await import('../built/serifs.js')).default;
+test('月末日23時台の画像アップロード失敗時は日次・月次のフォールバック文(MFM無害化)をまとめて本文にする', { skip: skipReason }, async () => {
 	const { ai, mod, posts, countKeywords } = await createChartEnv({ failUpload: true });
 	countKeywords(ai, [
 		{ id: 'n1', keywords: ['東京', '@user'] },
@@ -188,12 +281,10 @@ test('月末日23時台の画像アップロード失敗時は日次・月次の
 	await mod.post(new Date(2026, 3, 30, 23, 0));
 
 	assert.equal(posts.length, 1);
-	assert.deepEqual(posts[0].fileIds, ['chart-file']);
+	assert.equal(posts[0].fileIds, undefined);
 	assert.equal(
 		posts[0].text,
-		serifs.chart.post
-		+ '\n\n'
-		+ '今日よく見かけた言葉は「東京」「＠user」でした！\n'
+		'今日よく見かけた言葉は「東京」「＠user」でした！\n'
 		+ '4月にMiyaraKeyでよく見かけた言葉は「東京」「＠user」でした！'
 	);
 });
@@ -214,17 +305,17 @@ test('投稿失敗時は対象期間のカウントをすべて復元し(画像�
 	assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 2, 'monthly'), [{ keyword: '東京', count: 2 }]);
 	assert.equal(env.apiCalls.filter(c => c.endpoint === 'drive/files/delete').length, 0);
 
-	// リトライ成功 → 1ノート(4枚)で投稿され、全期間リセットされる
+	// リトライ成功 → 1ノート(3枚)で投稿され、全期間リセットされる
 	env.setFailPost(false);
 	await env.mod.post(new Date(2026, 4, 31, 23, 3));
 	assert.equal(env.posts.length, 1);
-	assert.equal(env.posts[0].fileIds.length, 4);
+	assert.equal(env.posts[0].fileIds.length, 3);
 	assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 2, 'daily'), []);
 	assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 2, 'weekly'), []);
 	assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 2, 'monthly'), []);
 });
 
-test('連続失敗時は初回を含め最大4回(再試行3回)で打ち切り、カウントは残す', { skip: skipReason }, async () => {
+test('23時台のランキング投稿が連続失敗時は初回を含め最大4回(再試行3回)で打ち切り、カウントは残す', { skip: skipReason }, async () => {
 	const env = await createChartEnv({ failPost: true });
 	env.countKeywords(env.ai, [
 		{ id: 'n1', keywords: ['大阪'] },

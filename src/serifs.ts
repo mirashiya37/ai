@@ -561,7 +561,7 @@ export default {
 
 	chart: {
 		post: 'MiyaraKeyの1日あたりの合計投稿数の推移です！', // 文言変更
-		postWithTrend: 'MiyaraKeyの1日あたりの合計投稿数の推移とよく出た言葉をまとめてみました！',
+		trendPost: 'MiyaraKeyでよく見かけた言葉をまとめてみました！',
 		foryou: '描きました！',
 		trend: (keywords: string[]) => `今日よく見かけた言葉は「${keywords.join('」「')}」でした！`,
 		trendTitle: {
