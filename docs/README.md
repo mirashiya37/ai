@@ -8,7 +8,7 @@
 | [features.md](features.md) | 独自機能・upstream からの挙動変更の一覧 |
 | [nickname.md](nickname.md) | あだ名機能(`talk` / `masterNickname`)の詳細仕様・コマンド・制限 |
 | [config.md](config.md) | `config.json` の全設定項目と既定値(設定を追加したら必ずここを更新) |
-| [morph-analyzer.md](morph-analyzer.md) | 形態素解析(MeCab / Sudachi)の切り替え・動作確認・辞書更新手順 |
+| [morph-analyzer.md](morph-analyzer.md) | 形態素解析(Sudachi)の動作確認・辞書更新手順 |
 | [testing.md](testing.md) | 単体テスト・機能試験の方針、実行方法、`test/` 一覧 |
 | [versioning.md](versioning.md) | バージョン番号(`_v`)の付け方、破壊的変更の基準、upstream 取り込み時の扱い |
 | [changelog.md](changelog.md) | バージョンごとの変更履歴 |

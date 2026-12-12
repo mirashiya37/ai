@@ -1,52 +1,27 @@
-# 形態素解析(MeCab / Sudachi)
+# 形態素解析(Sudachi)
 
-キーワード学習(`keyword` モジュール)は、タイムラインのノートを形態素解析して、固有名詞と一部の普通名詞を覚える。
-解析には MeCab(mecab-ipadic-NEologd)と Sudachi(SudachiDict)のどちらかを使える。
+キーワード学習(`keyword` モジュール)は、タイムラインのノートを Sudachi(SudachiDict full)で形態素解析して、固有名詞と一部の普通名詞を覚える。
 
-| | MeCab + NEologd | Sudachi + SudachiDict(full) |
-|---|---|---|
-| 辞書の更新 | 2020年で止まっている | 定期的に更新されている |
-| 起動 | ノート1件ごと | 1回の学習でまとめて1回 |
-| コードの既定 | ○ | |
-| 本番のイメージ | 入っていない | ○ |
-
-どちらも、品詞は IPADIC と同じ並びで扱う(`src/modules/keyword/sudachi.ts` で変換している)。
-切り替えは `src/modules/keyword/morph.ts` の `analyze()` で行う(Sudachi はまとめて1回、MeCab は1件ずつ解析する)。
-学習の条件(固有名詞または一部の普通名詞・名字や名前だけの人名ではない・読みがある)は共通。
-
-本番のイメージ(CI でビルドして GHCR に置くもの)は、Sudachi だけを入れている(`deploy.yml` のビルド引数 `enable_mecab=0`)。
-そのため、サーバの `config.json` には `"morphAnalyzer": "sudachi"` が必須。
-無いと MeCab を起動しようとして失敗する。Bot は落ちずに動き続けるが、学習が毎回失敗して、何も覚えなくなる
-(ログに `Uncaught exception: spawn mecab ENOENT` が15〜45分ごとに出る)。
-起動時のログに `Morph analyzer: mecab` と出ていたら、この設定漏れ。`Morph analyzer: sudachi` なら正しい。
+Sudachi は起動のたびに辞書を読み込むため、1回の学習で複数のノートをまとめて1回で解析する(`src/modules/keyword/sudachi.ts`)。
+品詞は IPADIC と同じ並びへ変換して扱い、学習の条件(固有名詞または一部の普通名詞・名字や名前だけの人名ではない・読みがある)は `token-filter.ts` で判定する。
 
 ## 設定(`config.json`)
 
-設定項目(`morphAnalyzer`・`sudachi`・`sudachiDict`・`mecab`・`mecabDic`)と既定値は [config.md](config.md) の「語句の学習と形態素解析」を参照。
-本番イメージには MeCab を入れていないため、`"morphAnalyzer": "sudachi"` が必須。
-
-`config.json` を変えたら、`docker compose up -d --force-recreate` でコンテナを作り直す
-(ファイル単体でマウントしているため、`docker compose restart` では反映されないことがある)。
+設定項目(`sudachi`)と既定値は [config.md](config.md) の「語句の学習と形態素解析」を参照。
+本番イメージには `/usr/local/bin/sudachipy` と `SudachiDict(full)` が入っているため、通常は追加の設定は不要。
 
 ## 動作を確かめる
 
-起動時のログ(`Morph analyzer: sudachi`)に加えて、設定とコマンドの動作を次で確かめる。
+コンテナ内で Sudachi コマンドの動作を次で確かめる。
 
 ```sh
 cd <スタックの絶対パス>
-docker compose exec app grep morphAnalyzer /ai/config.json      # "morphAnalyzer": "sudachi" が見えること
 echo '東京ドームで初音ミクのライブ' | docker compose exec -T app sudachipy tokenize -m C -a -s full
 ```
 
 `東京ドーム	名詞,固有名詞,一般,…	トウキョウドーム` のような行のあと、最後に `EOS` が出ればよい。
 Bot は `EOS` で文の区切りを判断するので、出ていないと何も学習しなくなる。
 学習は15〜45分ごとなので、`docker compose logs --tail 50 app` にエラーや再起動がないことも確かめる。
-
-## MeCab に戻す
-
-`Dockerfile` は `enable_mecab` / `enable_sudachi` で、それぞれを入れるかを選べる。
-先に `deploy.yml` のビルド引数を `enable_mecab=1` にして push し、MeCab 入りのイメージにする。
-そのあと `config.json` から `morphAnalyzer` を消して、コンテナを作り直す。
 
 ## 辞書を更新する
 
@@ -58,7 +33,7 @@ Bot は `EOS` で文の区切りを判断するので、出ていないと何も
 - 人名は、細分類が「姓」「名」(名字・名前だけ)のものを学習しない。
   キャラクター名(例: 初音ミク)や、辞書にフルネームで載っている有名人の名前は「一般」なので学習する。
   一般の人の名前は辞書に載っていないため、名字と名前に分かれて除外される。
-- 読みがカタカナでない語(例: 「ｗｗ」の読みが `ww`)や辞書にない語は、MeCab で読みが無い語と同じく学習しない。
+- 読みがカタカナでない語(例: 「ｗｗ」の読みが `ww`)や辞書にない語は、読みが無い語と同じく学習しない。
 - **Sudachi は、まとめて渡した投稿の中に、長すぎる1件があると、全体がエラーになる。** 1件が約17000〜20000文字を超えたときで、
   Misskey の投稿は3000文字までだが、他のサーバーからは長い投稿が来る。そのため、1件ごとに5000文字で切り詰めて渡す
   (`keyword/sudachi.ts` の `MAX_TEXT_LENGTH`)。

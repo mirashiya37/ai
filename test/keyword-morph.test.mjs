@@ -1,31 +1,14 @@
-// 学習: 形態素解析の切り替え(src/modules/keyword/morph.ts)と、本物の解析結果での語の判定(token-filter.ts)
-// 本物の Sudachi(sudachipy、full 辞書)を使う。入っていなければ skip する。
-// MeCab は本番で使っていないので、入っている環境でだけ確かめる
+// 学習: Sudachi による形態素解析(src/modules/keyword/sudachi.ts)と、本物の解析結果での語の判定(token-filter.ts)
+// 本物の Sudachi(sudachipy、full 辞書)を使う。入っていなければ skip する
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
-const ROOT = new URL('..', import.meta.url).pathname;
-const hasConfig = existsSync(ROOT + 'config.json');
 const has = command => spawnSync('sh', ['-c', `command -v ${command}`]).status === 0;
-const skipReason = command => !hasConfig ? 'config.json がない' : !has(command) ? `${command} が入っていない` : false;
+const skipReason = command => !has(command) ? `${command} が入っていない` : false;
 
 // 「田中さん」は full 辞書に1語(固有名詞,一般)で載っているので、例文は敬称を付けない
 const TEXTS = ['初音ミクと東京へ行った', '田中は武勇伝を語った', ''];
-
-async function analyzeWith(settings) {
-	const config = (await import('../built/config.js')).default;
-	const { analyze } = await import('../built/modules/keyword/morph.js');
-	const saved = { ...config };
-	try {
-		Object.assign(config, settings);
-		return await analyze(TEXTS);
-	} finally {
-		for (const key of Object.keys(config)) if (!(key in saved)) delete config[key];
-		Object.assign(config, saved);
-	}
-}
 
 async function assertTokens(result) {
 	const { isLearnableToken, kindOf } = await import('../built/modules/keyword/token-filter.js');
@@ -40,7 +23,7 @@ async function assertTokens(result) {
 	const tanaka = find(result[1], '田中');
 	const buyuden = find(result[1], '武勇伝');
 
-	// 並びは MeCab(IPADIC)と同じ: [表層形, 品詞, 細分類1, 細分類2, 細分類3, 活用型, 活用形, 原形, 読み]
+	// 並びは IPADIC と同じ: [表層形, 品詞, 細分類1, 細分類2, 細分類3, 活用型, 活用形, 原形, 読み]
 	assert.deepEqual([miku[1], miku[2], miku[8]], ['名詞', '固有名詞', 'ハツネミク']);
 
 	const learnable = result.flat().filter(token => isLearnableToken(token, none)).map(token => [token[0], kindOf(token)]);
@@ -53,10 +36,7 @@ test('Sudachi: 空配列を渡したときはプロセスを起動せず空配�
 	assert.deepEqual(await sudachi([], '__nonexistent_sudachipy__', 'full'), []);
 });
 
-test('Sudachi: テキストごとに MeCab と同じ並びのトークンを返し、覚える語を正しく判定できる', { skip: skipReason('sudachipy') }, async () => {
-	await assertTokens(await analyzeWith({ morphAnalyzer: 'sudachi', sudachi: 'sudachipy', sudachiDict: 'full' }));
-});
-
-test('MeCab: テキストごとにトークンを返し、覚える語を正しく判定できる', { skip: skipReason('mecab') }, async () => {
-	await assertTokens(await analyzeWith({ morphAnalyzer: 'mecab', mecab: 'mecab', mecabDic: undefined }));
+test('Sudachi: テキストごとに IPADIC 形式のトークンを返し、覚える語を正しく判定できる', { skip: skipReason('sudachipy') }, async () => {
+	const { sudachi } = await import('../built/modules/keyword/sudachi.js');
+	await assertTokens(await sudachi(TEXTS, 'sudachipy', 'full'));
 });

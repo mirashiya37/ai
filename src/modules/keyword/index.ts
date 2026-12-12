@@ -4,7 +4,7 @@ import Module from '@/module.js';
 import Message from '@/message.js';
 import config from '@/config.js';
 import serifs from '@/serifs.js';
-import { analyze, morphAnalyzerName } from './morph.js';
+import { sudachi } from './sudachi.js';
 import { adjectiveBaseOf, isExcludedAdjective, isLearnableToken, kindOf, trendKeywordsOf } from './token-filter.js';
 import { pickCandidate, resolveProperRate } from './pick-candidate.js';
 import { nextLearnDelay } from './learn-interval.js';
@@ -57,8 +57,6 @@ export default class extends Module {
 
 		this.scheduleLearn();
 		setInterval(this.forget, 1000 * 60);
-
-		this.log(`Morph analyzer: ${morphAnalyzerName}`);
 
 		return {
 			mentionHook: this.mentionHook
@@ -213,7 +211,6 @@ export default class extends Module {
 				'語句の学習のレポートです',
 				`覚えた: ${learnedCount}個${properCount + commonCount > 0 ? `(固有名詞 ${properCount} / 普通名詞 ${commonCount})` : ''} / 忘れた: ${forgottenCount}個 / いま覚えている: ${this.learnedKeywords.count()}個`,
 				`形容詞: 覚えた ${learnedAdjCount}個 / 忘れた ${forgottenAdjectiveCount}個 / いま覚えている ${this.learnedAdjectives.count()}個`,
-				`形態素解析: ${morphAnalyzerName}`,
 			].join('\n');
 
 			await notifyMaster(this.ai, config.master, text, {
@@ -285,7 +282,7 @@ export default class extends Module {
 		// MFM の記法や URL、絵文字の名前(「meow」「https」など)が、固有名詞と判定されてしまうので、解析の前に取り除く(strip-mfm.ts)
 		const texts: string[] = interestedNotes.map(note => stripMfm(note.text));
 
-		const tokensOfNotes = await analyze(texts);
+		const tokensOfNotes = await sudachi(texts, config.sudachi);
 
 		for (const [i, note] of interestedNotes.entries()) {
 			const tokens = tokensOfNotes[i];

@@ -62,7 +62,7 @@
   - `src/utils/`: `choose-pool.ts`(割合でどちらの候補から選ぶか)、`is-master.ts`(マスターの判定)、`inc-love-once-a-day.ts`(親愛度を1日1回上げる)、`notify-master.ts`(マスターにチャットで通知する)、`reply-with-mention.ts`(投稿返信時のメンション付与)、`keyword-trend.ts`(日次・週次・月次のトレンド集計)、`safe-download.ts`(制限付きの外部ダウンロード)
   - `src/utils/neutralize-mfm.ts`: 利用者が書いた文字列を藍の投稿に入れるときは、これを通す(メンション・MFM・リンクにならないようにする)
   - `src/modules/talk/`: `by-love.ts`(親愛度でセリフを選ぶ。境目の既定は 5 / -3)、`nickname.ts`(あだ名を考える・呼び名にできるか・誰のあだ名か)
-  - `src/modules/keyword/`: `morph.ts`(形態素解析の切り替え)、`token-filter.ts`(覚える語の判定と分類)
+  - `src/modules/keyword/`: `sudachi.ts`(Sudachi による形態素解析)、`token-filter.ts`(覚える語の判定と分類)
 - 機能を追加・変更したら、[docs/features.md](docs/features.md) も更新する。
 
 ## 学習した語句(キーワード)を使うとき
@@ -92,7 +92,7 @@
 
 - イメージは public なので、秘密の値をイメージに入れない(`.dockerignore` で `config.json` などを除外している。Dockerfile で COPY しない)。
 - コンテナの Bot は一般ユーザー(`node`)で動く。書き込めるのは `data/` だけ。ほかの場所にファイルを書く処理を足さない。
-- イメージに MeCab は入れていない(ビルド引数 `enable_mecab=0`)。サーバの `config.json` の `"morphAnalyzer": "sudachi"` は消さない。
+- 形態素解析は Sudachi(SudachiDict full)専用。イメージに Sudachi を組み込んでおり、MeCab は入れていない。
 - コンテナは `TZ=Asia/Tokyo` で動かす。コード中の時刻(定期投稿の `getHours()` など)は日本時間で書き、
   UTC から逆算した数字にしない。TZ を外すと日付の区切りと定期投稿が9時間ずれる。
 

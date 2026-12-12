@@ -23,9 +23,7 @@ type Config = {
 	aichatGroundingWithGoogleSearchAlwaysEnabled?: boolean;
 	mecab?: string;
 	mecabDic?: string;
-	morphAnalyzer?: 'mecab' | 'sudachi';
 	sudachi?: string;
-	sudachiDict?: 'small' | 'core' | 'full';
 	memoryDir?: string;
 	masterNicknameNames?: string[];
 	masterNicknameNotify?: 'off' | 'mention' | 'chat';

@@ -39,7 +39,7 @@
 | `keyword-pick-candidate.test.mjs` | 学習: 覚える語の選び方(`pick-candidate.ts`) | 固有名詞の割合が設定どおりになる、片方が空のときの切り替え、長い語の優先、`keywordProperRate` の解釈、`{ token, noteId }` 候補の保持 |
 | `keyword-learn-reaction.test.mjs` | 学習: 学習元ノートへのリアクション(`keyword` モジュール) | 覚えた語の元ノートへ `:ablobcatpnd_techo:` でリアクションを送る、失敗時も例外を投げずログに残す、投稿後のリアクション実行(要 config.json。`learn()` 結合は sudachipy が必要) |
 | `keyword-token-filter.test.mjs` | 学習: 覚える語の判定と分類(`token-filter.ts`) | 人名は姓・名だけ除く、普通名詞の条件、読みが無い語と `/forget` した語の除外、固有名詞と普通名詞の見分け、「今日よく見かけた言葉」は2文字以上の固有名詞だけ |
-| `keyword-morph.test.mjs` | 学習: 形態素解析の切り替え(`morph.ts`) | 本物の Sudachi で解析し、テキストごとに MeCab と同じ並びのトークンを返す、覚える語の判定(固有名詞・人名の姓・普通名詞)、空配列時は Sudachi プロセスを起動しない。MeCab は入っている環境でだけ(要 config.json と sudachipy) |
+| `keyword-morph.test.mjs` | 学習: Sudachi の形態素解析(`sudachi.ts`) | 本物の Sudachi で解析し、テキストごとに IPADIC 形式のトークンを返す、覚える語の判定(固有名詞・人名の姓・普通名詞)、空配列時は Sudachi プロセスを起動しない(要 sudachipy) |
 | `keyword-strip-mfm.test.mjs` | 学習: MFM の取り除き(`strip-mfm.ts`) | 関数・装飾・リンク・URL・メンション・ハッシュタグ・引用・コード・絵文字・`<plain>` の扱い、閉じていない MFM、長い本文 |
 | `keyword-note-filter.test.mjs` | 学習: Bot の投稿の除外(`note-filter.ts`) | Bot の投稿は除く、Bot でない・情報が無い投稿は除かない |
 | `keyword-learn-interval.test.mjs` | 学習: 間隔(`learn-interval.ts`)と予約 | 15〜45分の一様で平均30分、乱数の端の値、学習が失敗しても予約が続く(要 config.json) |

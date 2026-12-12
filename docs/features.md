@@ -42,7 +42,7 @@ upstream(`syuilo/ai`)に対して、このフォークで追加・変更した�
   - 漢字やカタカナを含む語は2文字以上(「尊い」「熱い」)、ひらがなだけの語は3文字以上(「かわいい」「やばい」)。
   - 人や物を貶す語(「きもい」「悪い」「うざい」「ださい」「臭い」など、`token-filter.ts` の `EXCLUDED_ADJECTIVES`)は覚えない(カタカナ表記もひらがなで照合して除外)。すでに覚えていた語は、日付が変わったときの忘却で消す。
   - 忘却(30日経過後・1日5%)と `/forget`・`/unforget`、`/keywords` の件数と最近覚えた5個の表示、日次レポートの対象になる。
-- 形態素解析は MeCab と Sudachi を選べる。詳しくは [morph-analyzer.md](morph-analyzer.md)。
+- 形態素解析は Sudachi(SudachiDict full)を使う。詳しくは [morph-analyzer.md](morph-analyzer.md)。
 
 ### 学習の間隔
 

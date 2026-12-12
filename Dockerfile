@@ -24,28 +24,24 @@ RUN rm -rf \
   node_modules/typescript-transform-paths \
   node_modules/nodemon
 
-# 形態素解析に Sudachi も使えるようにする(config.json の morphAnalyzer で選ぶ)
+# 形態素解析に Sudachi(SudachiDict full)を入れる
 # 辞書を更新するときは、SudachiDict のバージョンを上げる(ビルドキャッシュが効くので、上げないと更新されない)
 FROM base AS sudachi-builder
-ARG enable_sudachi=1
 ARG sudachipy_version=0.7.0
 ARG sudachidict_version=20261015
 
-RUN mkdir -p /opt/sudachi \
-  && if [ "$enable_sudachi" -ne 0 ]; then apt-get update \
+RUN apt-get update \
   && apt-get install python3-venv --no-install-recommends -y \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/* \
   && python3 -m venv /opt/sudachi \
   && /opt/sudachi/bin/pip install --no-cache-dir sudachipy==$sudachipy_version sudachidict_full==$sudachidict_version \
-  && /opt/sudachi/bin/pip uninstall -y pip; fi
+  && /opt/sudachi/bin/pip uninstall -y pip
 
 # 実行用イメージ
 FROM base
-ARG enable_mecab=1
-ARG enable_sudachi=1
 
-# tini・証明書・canvas の実行に必要な共有ライブラリ(Sudachi 有効時は python3 も)を入れる
+# tini・証明書・canvas の実行に必要な共有ライブラリ・Sudachi 用の python3 を入れる
 RUN apt-get update && apt-get install --no-install-recommends -y \
   tini \
   ca-certificates \
@@ -55,23 +51,11 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
   libjpeg62-turbo \
   libgif7 \
   librsvg2-2 \
-  $([ "$enable_sudachi" -ne 0 ] && echo python3) \
+  python3 \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-RUN if [ "$enable_mecab" -ne 0 ]; then apt-get update \
-  && apt-get install mecab libmecab-dev mecab-ipadic-utf8 git make curl xz-utils file patch sudo --no-install-recommends -y \
-  && apt-get clean \
-  && rm -rf /var/lib/apt/lists/* \
-  && cd /opt \
-  && git clone --depth 1 https://github.com/yokomotod/mecab-ipadic-neologd.git \
-  && cd /opt/mecab-ipadic-neologd \
-  && ./bin/install-mecab-ipadic-neologd -n -y \
-  && rm -rf /opt/mecab-ipadic-neologd \
-  && echo "dicdir = /usr/lib/x86_64-linux-gnu/mecab/dic/mecab-ipadic-neologd/" > /etc/mecabrc \
-  && apt-get purge git make curl xz-utils file patch -y; fi
-
 COPY --from=sudachi-builder /opt/sudachi /opt/sudachi
-RUN if [ "$enable_sudachi" -ne 0 ]; then ln -s /opt/sudachi/bin/sudachipy /usr/local/bin/sudachipy; fi
+RUN ln -s /opt/sudachi/bin/sudachipy /usr/local/bin/sudachipy
 
 WORKDIR /ai
 COPY --from=runtime-deps /ai/package.json ./

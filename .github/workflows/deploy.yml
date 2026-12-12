@@ -41,15 +41,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 形態素解析はSudachiだけを使うので、MeCab(NEologd)は入れない(イメージを小さく、ビルドを速くするため)。
       # サーバはrevisionのラベルで、pullしたイメージがこのコミットのものかを確かめる
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
           push: true
-          build-args: |
-            enable_mecab=0
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}

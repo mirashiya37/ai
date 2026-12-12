@@ -116,9 +116,7 @@ test('learn: 固有名詞・普通名詞のどちらを覚えても投稿後に�
 		},
 	});
 	try {
-		ctx.config.morphAnalyzer = 'sudachi';
 		ctx.config.sudachi = 'sudachipy';
-		ctx.config.sudachiDict = 'full';
 
 		// 1回目: 固有名詞(初音ミク)を学習
 		ctx.config.keywordProperRate = 1;

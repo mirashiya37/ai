@@ -35,11 +35,7 @@
 | 項目 | 既定 | 内容 |
 |---|---|---|
 | `keywordProperRate` | `0.6` | 覚える語を、固有名詞から選ぶ確率(0〜1)。範囲外・数でない値は既定値。[features.md](features.md) の「学習」 |
-| `morphAnalyzer` | `mecab` | `sudachi` で Sudachi を使う。**本番のイメージは MeCab を入れていないので、`sudachi` が必須**([morph-analyzer.md](morph-analyzer.md)) |
-| `sudachi` | `sudachipy` | sudachipy のコマンド |
-| `sudachiDict` | `full` | Sudachi の辞書(`small` / `core` / `full`)。イメージに入っているのは `full` だけ |
-| `mecab` | `mecab` | MeCab のコマンドのパス |
-| `mecabDic` | なし | MeCab の辞書のパス |
+| `sudachi` | `sudachipy` | sudachipy のコマンドのパス([morph-analyzer.md](morph-analyzer.md)) |
 
 ## aichat(AI との会話)
 
@@ -84,7 +80,6 @@
 	"master": "<マスターのユーザー名>",
 	"memoryDir": "data",
 	"keywordEnabled": true,
-	"morphAnalyzer": "sudachi",
 	"masterNicknameNames": ["マスター"],
 	"masterNicknameNotify": "mention",
 	"masterNicknameUpdateName": true
