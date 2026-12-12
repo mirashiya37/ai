@@ -33,6 +33,7 @@
 | 項目 | 既定 | 内容 |
 |---|---|---|
 | `keywordProperRate` | `0.6` | 覚える語を、固有名詞から選ぶ確率(0〜1)。範囲外・数でない値は既定値。[features.md](features.md) の「学習」 |
+| `trendIgnoredKeywords` | `[]` | 「よく見かけた言葉」のランキング集計だけから除外する語句(文字列の配列。NFKC・大文字小文字をそろえて照合。学習には影響しない) |
 | `sudachi` | `sudachipy` | sudachipy のコマンドのパス([morph-analyzer.md](morph-analyzer.md)) |
 
 ## aichat(AI との会話)

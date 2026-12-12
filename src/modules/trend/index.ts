@@ -2,7 +2,7 @@ import { bindThis } from '@/decorators.js';
 import Module from '@/module.js';
 import config from '@/config.js';
 import { sudachi } from '@/modules/keyword/sudachi.js';
-import { isLearnableToken, trendKeywordsOf } from '@/modules/keyword/token-filter.js';
+import { normalizeIgnoredKeywords, trendKeywordsOf } from '@/modules/keyword/token-filter.js';
 import { stripMfm } from '@/modules/keyword/strip-mfm.js';
 import { isBotNote } from '@/modules/keyword/note-filter.js';
 import { countKeywords, getLastTrendNoteId, setLastTrendNoteId } from '@/utils/keyword-trend.js';
@@ -37,10 +37,14 @@ export default class extends Module {
 		return {};
 	}
 
-	/** keyword モジュールで /forget した除外語句一覧を参照する */
-	private getIgnored(): string[] {
+	/** keyword モジュールで /forget した語句と、config.trendIgnoredKeywords を正規化して合算した Set を返す */
+	private getIgnored(): Set<string> {
 		const keywordData = this.ai.moduleData.findOne({ module: 'keyword' });
-		return keywordData?.data?.ignored ?? [];
+		const forgotten: string[] = Array.isArray(keywordData?.data?.ignored) ? keywordData.data.ignored : [];
+		const configured: string[] = Array.isArray(config.trendIgnoredKeywords)
+			? config.trendIgnoredKeywords.filter((w): w is string => typeof w === 'string')
+			: [];
+		return normalizeIgnoredKeywords([...forgotten, ...configured]);
 	}
 
 	private async analyzeTexts(texts: string[]): Promise<string[][][]> {
@@ -105,17 +109,16 @@ export default class extends Module {
 			const botNoteCount = publicNotes.length - interestedNotes.length;
 
 			if (interestedNotes.length > 0) {
-				const ignored = new Set(this.getIgnored());
+				const ignored = this.getIgnored();
 				const texts = interestedNotes.map(note => stripMfm(note.text));
 				const tokensOfNotes = await this.analyzeTexts(texts);
 
 				const trendNotes = interestedNotes.map((note, i) => {
 					const tokens = tokensOfNotes[i] ?? [];
-					const learnable = tokens.filter(token => isLearnableToken(token, ignored));
 					return {
 						id: note.id,
 						userId: note.userId,
-						keywords: trendKeywordsOf(learnable),
+						keywords: trendKeywordsOf(tokens, ignored),
 					};
 				});
 

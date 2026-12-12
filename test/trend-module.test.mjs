@@ -199,3 +199,36 @@ test('前回の lastNoteId の投稿が削除されていて新着0件のとき�
 	await env.mod.collect();
 	assert.equal(env.getLastTrendNoteId(env.ai), '0000000100');
 });
+
+test('config.trendIgnoredKeywords に指定した語句は表記ゆれも含めてランキング集計から除外し、普通名詞やOOVカタカナ名詞は集計する', { skip: skipReason }, async () => {
+	const config = (await import('../built/config.js')).default;
+	const origIgnored = config.trendIgnoredKeywords;
+	config.trendIgnoredKeywords = ['YouTube'];
+	try {
+		const notes = [
+			makeNote('n1', 'u1', 'youtube ＹｏｕＴｕｂｅ ラーメン ゼンゼロ ﾎﾞﾂﾜｰﾄﾞ'),
+			makeNote('n2', 'u2', 'ＹｏｕＴｕｂｅ ラーメン ゼンゼロ ボツワード'),
+		];
+		const env = await createTrendEnv({
+			pagesByUntilId: () => notes,
+			ignored: ['ボツワード'],
+		});
+		Object.defineProperty(env.mod, 'analyzeTexts', {
+			value: async texts => texts.map(t => t.split(/\s+/).map(w => {
+				if (w === 'ラーメン') return [w, '名詞', '普通名詞', '一般', '*', '*', '*', w, 'ラーメン'];
+				if (w === 'ゼンゼロ' || w === 'ﾎﾞﾂﾜｰﾄﾞ' || w === 'ボツワード') return [w, '名詞', '普通名詞', '一般', '*', '*', '*', w]; // OOV(読みなし)
+				return makeToken(w);
+			})),
+			configurable: true,
+		});
+
+		await env.mod.collect();
+		assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 2, 'daily'), [
+			{ keyword: 'ゼンゼロ', count: 2 },
+			{ keyword: 'ラーメン', count: 2 },
+		]);
+	} finally {
+		if (origIgnored === undefined) delete config.trendIgnoredKeywords;
+		else config.trendIgnoredKeywords = origIgnored;
+	}
+});

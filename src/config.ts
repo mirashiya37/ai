@@ -7,6 +7,8 @@ type Config = {
 	apiUrl: string;
 	keywordEnabled: boolean;
 	keywordProperRate?: number;
+	/** よく見かけた言葉のランキング集計だけから除外する語句(学習には影響しない。既定は空) */
+	trendIgnoredKeywords?: string[];
 	reversiEnabled: boolean;
 	notingEnabled: boolean;
 	chartEnabled: boolean;
