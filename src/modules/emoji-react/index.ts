@@ -6,18 +6,48 @@ import Module from '@/module.js';
 import Stream from '@/stream.js';
 import includes from '@/utils/includes.js';
 import { sleep } from '@/utils/sleep.js';
+import { buildEmojiIndex, pickCustomEmojiReaction, type EmojiIndex } from './custom-emoji.js';
+
+const EMOJI_REFRESH_INTERVAL = 1000 * 60 * 30;
+const EMOJI_RETRY_INTERVAL = 1000 * 60;
 
 export default class extends Module {
 	public readonly name = 'emoji-react';
 
 	private htl: ReturnType<Stream['useSharedConnection']>;
+	private emojiIndex: EmojiIndex | null = null;
 
 	@bindThis
 	public install() {
 		this.htl = this.ai.connection.useSharedConnection('homeTimeline');
 		this.htl.on('note', this.onNote);
 
+		void this.refreshAndSchedule();
+
 		return {};
+	}
+
+	@bindThis
+	private async refreshAndSchedule() {
+		await this.refreshEmojis();
+		const delay = this.emojiIndex == null ? EMOJI_RETRY_INTERVAL : EMOJI_REFRESH_INTERVAL;
+		const timer = setTimeout(this.refreshAndSchedule, delay);
+		timer.unref?.();
+	}
+
+	@bindThis
+	private async refreshEmojis() {
+		try {
+			const res = await this.ai.api('emojis') as { emojis?: Array<{ name?: unknown }> } | null;
+			if (!Array.isArray(res?.emojis)) {
+				this.log('Failed to refresh custom emojis: unexpected response');
+				return;
+			}
+			this.emojiIndex = buildEmojiIndex(res.emojis);
+			this.log(`Loaded ${this.emojiIndex.exact.size} custom emojis`);
+		} catch (err) {
+			this.log(`Failed to refresh custom emojis: ${err instanceof Error ? err.message : String(err)}`);
+		}
 	}
 
 	@bindThis
@@ -39,14 +69,12 @@ export default class extends Module {
 			});
 		};
 
-		const customEmojis = note.text.match(/:(?!.*http[s]?:\/\/)([^\n:]+?):/g);  // 過剰反応を抑える
-		if (customEmojis) {
-			// カスタム絵文字が複数種類ある場合はキャンセル
-			if (!customEmojis.every((val, i, arr) => val === arr[0])) return;
+		const customEmoji = pickCustomEmojiReaction(note.text, this.emojiIndex);
+		if (customEmoji.kind === 'multiple') return;
+		if (customEmoji.kind === 'single') {
+			this.log(`Custom emoji detected - ${customEmoji.reaction}`);
 
-			this.log(`Custom emoji detected - ${customEmojis[0]}`);
-
-			return react(customEmojis[0]);
+			return react(customEmoji.reaction);
 		}
 
 		const emojis = parse(note.text).map(x => x.text);
