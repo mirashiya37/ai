@@ -11,7 +11,11 @@ const COMMON_NOUN_MIN_LENGTH = 3;
 const ADJECTIVE_MIN_LENGTH = 2;
 const ADJECTIVE_HIRA_MIN_LENGTH = 3;
 
+/** ナ形容詞(形状詞)の語幹として覚える語の、最小の文字数 */
+const NA_ADJECTIVE_MIN_LENGTH = 2;
+
 const HIRAGANA_ONLY = /^[ぁ-ゟー]+$/;
+const ALNUM_ONLY = /^[\x21-\x7Eａ-ｚＡ-Ｚ０-９]+$/;
 
 /**
  * 普通名詞のうち、覚えてよいもの。
@@ -29,15 +33,16 @@ export function isLearnableCommonNoun(token: string[]): boolean {
 
 	const surface = token[0];
 	return surface.length >= COMMON_NOUN_MIN_LENGTH
-		&& !/^[\x21-\x7Eａ-ｚＡ-Ｚ０-９]+$/.test(surface)
+		&& !ALNUM_ONLY.test(surface)
 		&& !HIRAGANA_ONLY.test(surface);
 }
 
 /**
- * 覚えない形容詞の一覧(人や物を貶す語。あだ名やおみくじに付かないようにする)。
+ * 覚えない形容詞・形状詞のうち、人や物を貶す語(あだ名やおみくじに付かないようにする)。
  * 原形をひらがなにしてから比べる(「キモい」「きもい」をまとめて除く)。漢字表記がある語は漢字も入れる。
+ * 形状詞は語幹(「な」を除いた形)で入れる。
  */
-export const EXCLUDED_ADJECTIVES: ReadonlySet<string> = new Set([
+const OFFENSIVE_ADJECTIVES: readonly string[] = [
 	'きもい', '気持ち悪い', 'きもちわるい', '悪い', 'わるい',
 	'うざい', '鬱陶しい', 'うっとうしい',
 	'ださい',
@@ -48,32 +53,97 @@ export const EXCLUDED_ADJECTIVES: ReadonlySet<string> = new Set([
 	'えろい', 'いやらしい',
 	'しょぼい',
 	'うるさい',
+	// ナ形容詞(形状詞の語幹)
+	'最悪', 'さいあく', '最低', 'さいてい',
+	'不潔', 'ふけつ', '下品', 'げひん',
+	'無能', 'むのう', '馬鹿', 'ばか', 'あほ',
+	'嫌い', 'きらい', '不快',
+	'邪魔', 'じゃま', '無駄', 'むだ',
+];
+
+/**
+ * 覚えない形容詞・形状詞のうち、汎用的すぎる基本語。
+ * ありふれた語で面白い形容詞が埋もれないようにする。形状詞は語幹(「な」を除いた形)で入れる。
+ */
+const GENERIC_ADJECTIVES: readonly string[] = [
+	// イ形容詞
+	'多い', 'おおい', '少ない', 'すくない',
+	'大きい', 'おおきい', '小さい', 'ちいさい',
+	'高い', 'たかい', '低い', 'ひくい',
+	'長い', 'ながい', '短い', 'みじかい',
+	'近い', 'ちかい', '遠い', 'とおい',
+	'早い', 'はやい', '遅い', 'おそい',
+	'新しい', 'あたらしい', '古い', 'ふるい',
+	'良い', 'よい',
+	'難しい', 'むずかしい', '易しい',
+	'広い', 'ひろい', '狭い', 'せまい',
+	// ナ形容詞(形状詞の語幹)
+	'大丈夫', '普通', '簡単', '便利',
+	'必要', '不要', '可能', '不可能',
+	'重要', '大変', '色々', '様々',
+	'無理', 'むり', 'だめ', '十分', '適切',
+	'正確', '明確', '当然', '自然',
+	'一般', '基本', '安全', '無料', '有料',
+	'有効', '無効', '正常', '適当', '微妙',
+	'面倒', '苦手', '上手', '下手',
+];
+
+/** 覚えない形容詞・形状詞の一覧(貶す語と汎用的すぎる基本語) */
+export const EXCLUDED_ADJECTIVES: ReadonlySet<string> = new Set([
+	...OFFENSIVE_ADJECTIVES,
+	...GENERIC_ADJECTIVES,
 ]);
 
-/** 覚えない形容詞の一覧に当てはまるか(カタカナ表記はひらがなに直して比べる) */
+/** 覚えない形容詞・形状詞の一覧に当てはまるか(カタカナ表記はひらがなに直し、末尾の「な」を外した語幹でも比べる) */
 export function isExcludedAdjective(word: string): boolean {
-	return EXCLUDED_ADJECTIVES.has(word) || EXCLUDED_ADJECTIVES.has(katakanaToHiragana(word));
+	if (EXCLUDED_ADJECTIVES.has(word) || EXCLUDED_ADJECTIVES.has(katakanaToHiragana(word))) {
+		return true;
+	}
+	if (word.endsWith('な') && word.length >= 2) {
+		const stem = word.slice(0, -1);
+		return EXCLUDED_ADJECTIVES.has(stem) || EXCLUDED_ADJECTIVES.has(katakanaToHiragana(stem));
+	}
+	return false;
 }
 
 /**
- * イ形容詞のうち、裏で覚えて語彙生成の修飾語に使ってよいもの。原形(終止形)を返す。対象外なら null。
- * - 品詞が「形容詞」で、細分類1が「一般」(Sudachi)か「自立」(IPADIC)。「ない」「よい」などの非自立は除く
- * - 原形(token[7])があり、「い」で終わる
- * - 読みがある(辞書にない崩れた語を避ける)
- * - 漢字やカタカナを含む語は2文字以上(「尊い」「熱い」)、ひらがなだけの語は3文字以上(「かわいい」「やばい」)
+ * イ形容詞・ナ形容詞(形状詞)のうち、裏で覚えて語彙生成の修飾語に使ってよいもの。
+ * 名詞の前にそのまま付けられる形(イ形容詞は原形、ナ形容詞は語幹+「な」)を返す。対象外なら null。
+ * - イ形容詞: 品詞が「形容詞」で細分類1が「一般」(Sudachi)か「自立」(IPADIC)。原形が「い」で終わり、読みがある。
+ *   漢字やカタカナを含む語は2文字以上(「尊い」「熱い」)、ひらがなだけの語は3文字以上(「かわいい」「やばい」)
+ * - ナ形容詞: 品詞が「形状詞,一般」または「名詞,普通名詞,形状詞可能」(Sudachi)。語幹が2文字以上で読みがあり、
+ *   ひらがなだけ・英数字だけ・末尾が「な」の語ではない(例: 「シュール」→「シュールな」、「奇妙」→「奇妙な」)
  * - 覚えない形容詞の一覧(EXCLUDED_ADJECTIVES)や /forget で除外した語ではない
  */
 export function adjectiveBaseOf(token: string[], ignored: ReadonlySet<string>): string | null {
-	const isAdjective = token[1] === '形容詞' && (token[2] === '一般' || token[2] === '自立');
-	if (!isAdjective || token[8] == null) return null;
+	if (token[8] == null) return null;
 
 	const base = token[7];
-	if (!base || base === '*' || !base.endsWith('い')) return null;
+	if (!base || base === '*') return null;
 
-	const minLength = HIRAGANA_ONLY.test(base) ? ADJECTIVE_HIRA_MIN_LENGTH : ADJECTIVE_MIN_LENGTH;
-	if (base.length < minLength || ignored.has(base) || isExcludedAdjective(base)) return null;
+	const isIAdjective = token[1] === '形容詞' && (token[2] === '一般' || token[2] === '自立');
+	if (isIAdjective) {
+		if (!base.endsWith('い')) return null;
 
-	return base;
+		const minLength = HIRAGANA_ONLY.test(base) ? ADJECTIVE_HIRA_MIN_LENGTH : ADJECTIVE_MIN_LENGTH;
+		if (base.length < minLength || ignored.has(base) || isExcludedAdjective(base)) return null;
+
+		return base;
+	}
+
+	const isNaAdjective = (token[1] === '形状詞' && token[2] === '一般')
+		|| (token[1] === '名詞' && token[2] === '普通名詞' && token[3] === '形状詞可能');
+	if (isNaAdjective) {
+		if (base.length < NA_ADJECTIVE_MIN_LENGTH || base.endsWith('な')) return null;
+		if (HIRAGANA_ONLY.test(base) || ALNUM_ONLY.test(base)) return null;
+
+		const form = `${base}な`;
+		if (ignored.has(form) || ignored.has(base) || isExcludedAdjective(form)) return null;
+
+		return form;
+	}
+
+	return null;
 }
 
 /**

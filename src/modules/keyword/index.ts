@@ -7,7 +7,7 @@ import config from '@/config.js';
 import serifs from '@/serifs.js';
 import { sudachi } from './sudachi.js';
 import { adjectiveBaseOf, isExcludedAdjective, isLearnableToken, kindOf } from './token-filter.js';
-import { pickCandidate, resolveProperRate } from './pick-candidate.js';
+import { pickAdjectiveCandidate, pickCandidate, resolveProperRate } from './pick-candidate.js';
 import { nextLearnDelay } from './learn-interval.js';
 import { stripMfm } from './strip-mfm.js';
 import { isBotNote } from './note-filter.js';
@@ -124,8 +124,10 @@ export default class extends Module {
 			if (exist) this.learnedKeywords.remove(exist);
 			const existAdj = this.learnedAdjectives.findOne({ keyword });
 			if (existAdj) this.learnedAdjectives.remove(existAdj);
+			const existNaAdj = !keyword.endsWith('な') ? this.learnedAdjectives.findOne({ keyword: `${keyword}な` }) : null;
+			if (existNaAdj) this.learnedAdjectives.remove(existNaAdj);
 			if (!ignored.includes(keyword)) this.setIgnored([...ignored, keyword]);
-			msg.reply(`「${keyword}」を${exist || existAdj ? '忘れて、' : ''}覚えないようにしました`, { immediate: true });
+			msg.reply(`「${keyword}」を${exist || existAdj || existNaAdj ? '忘れて、' : ''}覚えないようにしました`, { immediate: true });
 			this.log(`Forgot by master: ${keyword}`);
 		} else if (ignored.includes(keyword)) {
 			this.setIgnored(ignored.filter(k => k !== keyword));
@@ -222,16 +224,16 @@ export default class extends Module {
 	}
 
 	/**
-	 * タイムラインの解析結果から、未学習のイ形容詞を裏で1語覚える(タイムラインには投稿しない)
+	 * タイムラインの解析結果から、未学習の形容詞(イ形容詞・ナ形容詞)を裏で1語覚える(タイムラインには投稿しない)
 	 */
 	private learnAdjective(adjectives: string[]) {
 		if (adjectives.length === 0) return;
 
 		const learned = new Set(this.learnedAdjectives.find().map(doc => doc.keyword));
 		const candidates = adjectives.filter(adj => !learned.has(adj));
-		if (candidates.length === 0) return;
+		const picked = pickAdjectiveCandidate(candidates);
+		if (picked == null) return;
 
-		const picked = candidates[Math.floor(Math.random() * candidates.length)];
 		this.learnedAdjectives.insertOne({
 			keyword: picked,
 			learnedAt: Date.now(),
@@ -311,7 +313,7 @@ export default class extends Module {
 			}
 		}
 
-		// 同じ解析結果を使って、イ形容詞も裏で1語覚える(投稿はしない)
+		// 同じ解析結果を使って、形容詞(イ形容詞・ナ形容詞)も裏で1語覚える(投稿はしない)
 		this.learnAdjective(adjectives);
 
 		// 学習したかどうかが投稿以外に分からないので、毎回の経過をログに残す。

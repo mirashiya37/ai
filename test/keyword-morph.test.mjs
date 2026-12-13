@@ -50,3 +50,19 @@ test('Sudachi: 辞書に未登録のカタカナ造語(OOV)や普通名詞が tr
 	assert.equal(isTrendOovKatakanaNoun(oov), true, 'OOV カタカナ名詞として判定される');
 	assert.deepEqual(trendKeywordsOf(tokens), ['ミヤラキーズ', 'ラーメン']);
 });
+
+test('Sudachi: イ形容詞とナ形容詞(形状詞・形状詞可能)を判定し、貶す語や汎用的すぎる基本語を除外する', { skip: skipReason('sudachipy') }, async () => {
+	const { sudachi } = await import('../built/modules/keyword/sudachi.js');
+	const { adjectiveBaseOf } = await import('../built/modules/keyword/token-filter.js');
+	const none = new Set();
+	const res = await sudachi([
+		'シュールで奇妙な映画が美味しかった',
+		'不気味でレトロな部屋だったけどやさしい人がいた',
+		'多い日も普通で大丈夫だし最悪なことはない',
+	], 'sudachipy', 'full');
+
+	const extracted = res.map(tokens => tokens.map(t => adjectiveBaseOf(t, none)).filter(v => v != null));
+	assert.deepEqual(extracted[0], ['シュールな', '奇妙な', '美味しい']);
+	assert.deepEqual(extracted[1], ['不気味な', 'レトロな', 'やさしい']);
+	assert.deepEqual(extracted[2], []);
+});

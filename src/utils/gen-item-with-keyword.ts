@@ -28,7 +28,7 @@ export function getLearnedKeywords(ai: 藍, learnedBefore = Infinity): string[] 
 }
 
 /**
- * 学習済みのイ形容詞を、学習した順に返す
+ * 学習済みの形容詞(イ形容詞・ナ形容詞)を、学習した順に返す
  * @param learnedBefore 指定すると、これより前(ミリ秒)に学習した語句だけを返す。
  */
 export function getLearnedAdjectives(ai: 藍, learnedBefore = Infinity): string[] {
@@ -73,7 +73,7 @@ function genItemWithMaxLength(
 
 	const remain = maxLength - noun.length;
 
-	// 残り文字数に収まる学習済みイ形容詞があれば、一定確率で修飾語にする
+	// 残り文字数に収まる学習済み形容詞(イ形容詞・ナ形容詞)があれば、一定確率で修飾語にする
 	const validAdjectives = adjectives.filter(adj => adj.length <= Math.min(KEYWORD_MAX_LENGTH, remain) && ok(adj));
 	if (validAdjectives.length > 0 && rng() < ADJECTIVE_RATE) {
 		return validAdjectives[Math.floor(rng() * validAdjectives.length)] + noun;

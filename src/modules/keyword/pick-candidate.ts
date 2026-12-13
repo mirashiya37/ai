@@ -35,3 +35,21 @@ export function pickCandidate<T extends string[] | { token: string[] }>(
 	const rnd = Math.floor((1 - Math.sqrt(random())) * pool.length);
 	return pool.sort((a, b) => tokenOf(a)[0].length < tokenOf(b)[0].length ? 1 : -1)[rnd];
 }
+
+/**
+ * 覚える形容詞(イ形容詞・ナ形容詞)を1つ選ぶ。
+ * 頻出するありふれた語ばかり選ばれないよう重複を取り除き、長い語が選ばれやすいように選ぶ。
+ * @param candidates まだ覚えていない形容詞の候補(重複を含んでよい)
+ * @param random 0以上1未満の乱数
+ */
+export function pickAdjectiveCandidate(
+	candidates: readonly string[],
+	random: () => number = Math.random
+): string | undefined {
+	const unique = Array.from(new Set(candidates));
+	if (unique.length === 0) return undefined;
+
+	const sorted = unique.sort((a, b) => b.length - a.length);
+	const rnd = Math.floor((1 - Math.sqrt(random())) * sorted.length);
+	return sorted[rnd];
+}

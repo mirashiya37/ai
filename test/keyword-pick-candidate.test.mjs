@@ -1,7 +1,7 @@
 // 学習: 覚える語の選び方(src/modules/keyword/pick-candidate.ts)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickCandidate, resolveProperRate, DEFAULT_PROPER_RATE } from '../built/modules/keyword/pick-candidate.js';
+import { pickAdjectiveCandidate, pickCandidate, resolveProperRate, DEFAULT_PROPER_RATE } from '../built/modules/keyword/pick-candidate.js';
 import { kindOf } from '../built/modules/keyword/token-filter.js';
 
 // Sudachi 形式のトークン: [表層形, 品詞, 品詞細分類1, 品詞細分類2, 品詞細分類3, ...]
@@ -77,4 +77,33 @@ test('{ token, noteId } 形式の候補を渡したとき、選ばれたトー�
 	assert.equal(pickedCommon.noteId, 'note-3');
 
 	assert.equal(JSON.stringify(wrapped), before);
+});
+
+test('pickAdjectiveCandidate は重複を除いてから、長い語が選ばれやすいように1つ選ぶ', () => {
+	assert.equal(pickAdjectiveCandidate([]), undefined);
+	assert.equal(pickAdjectiveCandidate(['尊い']), '尊い');
+
+	// 固定乱数で順位ごとの選ばれ方を確かめる(1 - sqrt(r) なので、r が大きいほど先頭=長い語)
+	const fixedPool = ['熱い', '熱い', '奇妙な', 'シュールな'];
+	assert.equal(pickAdjectiveCandidate(fixedPool, () => 0.99), 'シュールな');
+	assert.equal(pickAdjectiveCandidate(fixedPool, () => 0.25), '奇妙な');
+	assert.equal(pickAdjectiveCandidate(fixedPool, () => 0.01), '熱い');
+
+	// 重複した短い語が大量にあっても、長い語が選ばれやすい
+	const pool = [
+		...Array(50).fill('熱い'),
+		'奇妙な',
+		'美味しい',
+		'甘酸っぱい',
+		'シュールな',
+	];
+	const before = JSON.stringify(pool);
+	let long = 0, short = 0;
+	for (let i = 0; i < 20000; i++) {
+		const picked = pickAdjectiveCandidate(pool);
+		if (picked.length >= 5) long++;
+		if (picked === '熱い') short++;
+	}
+	assert.ok(long > short * 3, `long ${long}, short ${short}`);
+	assert.equal(JSON.stringify(pool), before, '渡した配列を書き換えない');
 });

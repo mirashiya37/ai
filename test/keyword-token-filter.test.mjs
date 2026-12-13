@@ -82,6 +82,8 @@ test('「よく見かけた言葉」には、2文字以上の固有名詞・3文
 });
 
 const adj = (surface, base = surface, sub1 = '一般', reading = 'ヨミ') => [surface, '形容詞', sub1, '*', '*', '形容詞', '基本形', base, ...(reading == null ? [] : [reading])];
+const naAdj = (surface, base = surface, sub1 = '一般', reading = 'ヨミ') => [surface, '形状詞', sub1, '*', '*', '*', '*', base, ...(reading == null ? [] : [reading])];
+const naNoun = (surface, base = surface, reading = 'ヨミ') => [surface, '名詞', '普通名詞', '形状詞可能', '*', '*', '*', base, ...(reading == null ? [] : [reading])];
 
 test('イ形容詞は自立語の原形(終止形)を覚える(漢字・カタカナ含む2文字以上、ひらがなのみは3文字以上)', () => {
 	assert.equal(adjectiveBaseOf(adj('美味しかった', '美味しい'), none), '美味しい');
@@ -95,13 +97,32 @@ test('イ形容詞は自立語の原形(終止形)を覚える(漢字・カタ�
 	assert.equal(adjectiveBaseOf(adj('いい'), none), null, 'ひらがな2文字は除外');
 	assert.equal(adjectiveBaseOf(adj('ない', 'ない', '非自立可能'), none), null, '非自立は除外');
 	assert.equal(adjectiveBaseOf(adj('よい', 'よい', '非自立可能'), none), null);
-	assert.equal(adjectiveBaseOf(token('静か', ['形状詞', '一般', '*', '*']), none), null, '形状詞は除外');
 	assert.equal(adjectiveBaseOf(adj('美味しかった', '美味しい', '一般', null), none), null, '読みが無い');
 	assert.equal(adjectiveBaseOf(adj('すごい', '*'), none), null, '原形が無い');
 	assert.equal(adjectiveBaseOf(adj('美味しい'), new Set(['美味しい'])), null, '/forget 済み');
 });
 
-test('覚えない形容詞の一覧の語は、カタカナ表記でも除外する', () => {
+test('ナ形容詞(形状詞・一般と普通名詞・形状詞可能)は語幹に「な」を付けて覚える(2文字以上、ひらがな・英数字のみや末尾「な」は除外)', () => {
+	assert.equal(adjectiveBaseOf(naNoun('シュール'), none), 'シュールな');
+	assert.equal(adjectiveBaseOf(naNoun('不気味'), none), '不気味な');
+	assert.equal(adjectiveBaseOf(naNoun('幻想的'), none), '幻想的な');
+	assert.equal(adjectiveBaseOf(naAdj('奇妙'), none), '奇妙な');
+	assert.equal(adjectiveBaseOf(naAdj('静か'), none), '静かな');
+	assert.equal(adjectiveBaseOf(naAdj('ワイルド'), none), 'ワイルドな');
+
+	assert.equal(adjectiveBaseOf(naAdj('変'), none), null, '1文字は除外');
+	assert.equal(adjectiveBaseOf(naAdj('きれい'), none), null, 'ひらがなのみは除外');
+	assert.equal(adjectiveBaseOf(naAdj('cool'), none), null, '英数字のみは除外');
+	assert.equal(adjectiveBaseOf(naAdj('頑な'), none), null, '末尾が「な」の語幹は除外');
+	assert.equal(adjectiveBaseOf(naAdj('堂々', '堂々', 'タリ'), none), null, '細分類が一般以外は除外');
+	assert.equal(adjectiveBaseOf(naAdj('よう', 'よう', '助動詞語幹'), none), null, '助動詞語幹は除外');
+	assert.equal(adjectiveBaseOf(naNoun('シュール', 'シュール', null), none), null, '読みが無い');
+	assert.equal(adjectiveBaseOf(naNoun('シュール', '*'), none), null, '原形が無い');
+	assert.equal(adjectiveBaseOf(naNoun('シュール'), new Set(['シュールな'])), null, '/forget 済み(な付き)');
+	assert.equal(adjectiveBaseOf(naNoun('シュール'), new Set(['シュール'])), null, '/forget 済み(語幹)');
+});
+
+test('覚えない形容詞・形状詞の一覧の語(貶す語・汎用的すぎる基本語)は、カタカナ表記や「な」付きでも除外する', () => {
 	assert.equal(isExcludedAdjective('きもい'), true);
 	assert.equal(isExcludedAdjective('キモい'), true);
 	assert.equal(isExcludedAdjective('ダサい'), true);
@@ -110,7 +131,21 @@ test('覚えない形容詞の一覧の語は、カタカナ表記でも除外�
 	assert.equal(isExcludedAdjective('くさい'), true);
 	assert.equal(isExcludedAdjective('悪い'), true);
 	assert.equal(isExcludedAdjective('ワルい'), true);
+	assert.equal(isExcludedAdjective('多い'), true);
+	assert.equal(isExcludedAdjective('大きい'), true);
+	assert.equal(isExcludedAdjective('高い'), true);
+	assert.equal(isExcludedAdjective('新しい'), true);
+	assert.equal(isExcludedAdjective('最悪な'), true);
+	assert.equal(isExcludedAdjective('バカな'), true);
+	assert.equal(isExcludedAdjective('普通な'), true);
+	assert.equal(isExcludedAdjective('大丈夫な'), true);
+	assert.equal(isExcludedAdjective('ムリな'), true);
+	assert.equal(isExcludedAdjective('ダメな'), true);
 	assert.equal(isExcludedAdjective('美味しい'), false);
+	assert.equal(isExcludedAdjective('やさしい'), false, '「優しい」のひらがな表記は除外しない');
+	assert.equal(isExcludedAdjective('ふかい'), false, '「深い」のひらがな表記は除外しない');
+	assert.equal(isExcludedAdjective('シュールな'), false);
+	assert.equal(isExcludedAdjective('奇妙な'), false);
 
 	assert.equal(adjectiveBaseOf(adj('キモい'), none), null);
 	assert.equal(adjectiveBaseOf(adj('うざい'), none), null);
@@ -118,4 +153,12 @@ test('覚えない形容詞の一覧の語は、カタカナ表記でも除外�
 	assert.equal(adjectiveBaseOf(adj('臭い'), none), null);
 	assert.equal(adjectiveBaseOf(adj('悪い'), none), null);
 	assert.equal(adjectiveBaseOf(adj('ワルい'), none), null);
+	assert.equal(adjectiveBaseOf(adj('多かった', '多い'), none), null);
+	assert.equal(adjectiveBaseOf(adj('高い'), none), null);
+	assert.equal(adjectiveBaseOf(naAdj('最悪'), none), null);
+	assert.equal(adjectiveBaseOf(naAdj('バカ'), none), null);
+	assert.equal(adjectiveBaseOf(naAdj('普通'), none), null);
+	assert.equal(adjectiveBaseOf(naAdj('大丈夫'), none), null);
+	assert.equal(adjectiveBaseOf(naAdj('ムリ'), none), null);
+	assert.equal(adjectiveBaseOf(naAdj('ダメ'), none), null);
 });
