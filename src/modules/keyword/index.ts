@@ -6,7 +6,7 @@ import Message from '@/message.js';
 import config from '@/config.js';
 import serifs from '@/serifs.js';
 import { sudachi } from './sudachi.js';
-import { adjectiveBaseOf, isExcludedAdjective, isLearnableToken, kindOf } from './token-filter.js';
+import { adjectivesOf, isExcludedAdjective, isLearnableToken, kindOf } from './token-filter.js';
 import { pickAdjectiveCandidate, pickCandidate, resolveProperRate } from './pick-candidate.js';
 import { nextLearnDelay } from './learn-interval.js';
 import { stripMfm } from './strip-mfm.js';
@@ -122,12 +122,19 @@ export default class extends Module {
 		if (command[1] === 'forget') {
 			const exist = this.learnedKeywords.findOne({ keyword });
 			if (exist) this.learnedKeywords.remove(exist);
-			const existAdj = this.learnedAdjectives.findOne({ keyword });
-			if (existAdj) this.learnedAdjectives.remove(existAdj);
-			const existNaAdj = !keyword.endsWith('な') ? this.learnedAdjectives.findOne({ keyword: `${keyword}な` }) : null;
-			if (existNaAdj) this.learnedAdjectives.remove(existNaAdj);
+			const adjTargets = keyword.endsWith('な')
+				? [keyword]
+				: [keyword, `${keyword}な`, `${keyword}っぽい`, `${keyword}らしい`, `${keyword}的な`];
+			let removedAdj = false;
+			for (const target of adjTargets) {
+				const doc = this.learnedAdjectives.findOne({ keyword: target });
+				if (doc) {
+					this.learnedAdjectives.remove(doc);
+					removedAdj = true;
+				}
+			}
 			if (!ignored.includes(keyword)) this.setIgnored([...ignored, keyword]);
-			msg.reply(`「${keyword}」を${exist || existAdj || existNaAdj ? '忘れて、' : ''}覚えないようにしました`, { immediate: true });
+			msg.reply(`「${keyword}」を${exist || removedAdj ? '忘れて、' : ''}覚えないようにしました`, { immediate: true });
 			this.log(`Forgot by master: ${keyword}`);
 		} else if (ignored.includes(keyword)) {
 			this.setIgnored(ignored.filter(k => k !== keyword));
@@ -307,9 +314,8 @@ export default class extends Module {
 			for (const token of keywordsInThisNote) {
 				keywords.push({ token, noteId: note.id, userId: note.userId });
 			}
-			for (const token of tokens) {
-				const adj = adjectiveBaseOf(token, ignored);
-				if (adj != null) adjectives.push(adj);
+			for (const adj of adjectivesOf(tokens, ignored)) {
+				adjectives.push(adj);
 			}
 		}
 

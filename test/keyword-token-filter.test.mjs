@@ -1,7 +1,7 @@
 // 学習: 覚える語の判定と分類(src/modules/keyword/token-filter.ts)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isLearnableToken, isLearnableCommonNoun, isTrendOovKatakanaNoun, normalizeIgnoredKeywords, adjectiveBaseOf, isExcludedAdjective, kindOf, trendKeywordsOf } from '../built/modules/keyword/token-filter.js';
+import { isLearnableToken, isLearnableCommonNoun, isTrendOovKatakanaNoun, normalizeIgnoredKeywords, adjectiveBaseOf, compoundAdjectiveOf, adjectivesOf, isExcludedAdjective, kindOf, trendKeywordsOf } from '../built/modules/keyword/token-filter.js';
 
 // Sudachi 形式のトークン: [表層形, 品詞, 品詞細分類1, 品詞細分類2, 品詞細分類3, 活用型, 活用形, 原形, 読み]
 const token = (s, pos, reading = 'ヨミ') => [s, ...pos, '*', '*', s, ...(reading == null ? [] : [reading])];
@@ -161,4 +161,61 @@ test('覚えない形容詞・形状詞の一覧の語(貶す語・汎用的す�
 	assert.equal(adjectiveBaseOf(naAdj('大丈夫'), none), null);
 	assert.equal(adjectiveBaseOf(naAdj('ムリ'), none), null);
 	assert.equal(adjectiveBaseOf(naAdj('ダメ'), none), null);
+});
+
+const suffixAdj = (surface, base = surface, reading = 'ヨミ') => [surface, '接尾辞', '形容詞的', '*', '*', '形容詞', '基本形', base, ...(reading == null ? [] : [reading])];
+const suffixNa = (surface, base = surface, reading = 'ヨミ') => [surface, '接尾辞', '形状詞的', '*', '*', '*', '*', base, ...(reading == null ? [] : [reading])];
+
+test('2トークン結合(名詞 + 接尾辞「っぽい」「らしい」「的」)を修飾語として覚える', () => {
+	assert.equal(compoundAdjectiveOf(common('猫'), suffixAdj('っぽい'), none), '猫っぽい', '漢字1文字の普通名詞+っぽい');
+	assert.equal(compoundAdjectiveOf(common('猫'), suffixAdj('っぽかっ', 'っぽい'), none), '猫っぽい', '活用形も原形に揃える');
+	assert.equal(compoundAdjectiveOf(common('ゲーム'), suffixAdj('っぽい'), none), 'ゲームっぽい');
+	assert.equal(compoundAdjectiveOf(proper('昭和'), suffixAdj('らしい'), none), '昭和らしい');
+	assert.equal(compoundAdjectiveOf(proper('初音ミク', '人名', '一般'), suffixAdj('っぽい'), none), '初音ミクっぽい');
+	assert.equal(compoundAdjectiveOf(common('宇宙'), suffixNa('的'), none), '宇宙的な', '接尾辞「的」には「な」を付ける');
+	assert.equal(compoundAdjectiveOf(proper('昭和'), suffixNa('的'), none), '昭和的な');
+
+	// 除外ケース
+	assert.equal(compoundAdjectiveOf(proper('田中', '人名', '姓'), suffixAdj('っぽい'), none), null, '人名の姓は除外');
+	assert.equal(compoundAdjectiveOf(proper('X'), suffixAdj('っぽい'), none), null, '1文字の固有名詞は除外');
+	assert.equal(compoundAdjectiveOf(common('ア'), suffixAdj('っぽい'), none), null, 'カタカナ1文字の普通名詞は除外');
+	assert.equal(compoundAdjectiveOf(common('こと'), suffixAdj('っぽい'), none), null, 'ひらがなのみの普通名詞は除外');
+	assert.equal(compoundAdjectiveOf(common('site'), suffixAdj('っぽい'), none), null, '英数字のみの普通名詞は除外');
+	assert.equal(compoundAdjectiveOf(common('今日', '副詞可能'), suffixAdj('っぽい'), none), null, '副詞可能は除外');
+	assert.equal(compoundAdjectiveOf(token('私', ['代名詞', '*', '*', '*']), suffixAdj('っぽい'), none), null, '代名詞は除外');
+	assert.equal(compoundAdjectiveOf(common('猫'), suffixAdj('くさい'), none), null, '対象外の形容詞的接尾辞は除外');
+	assert.equal(compoundAdjectiveOf(common('雨'), token('らしい', ['助動詞', '*', '*', '*']), none), null, '伝聞の助動詞「らしい」は除外');
+	assert.equal(compoundAdjectiveOf(common('猫'), suffixNa('風'), none), null, '「的」以外の形状詞的接尾辞は除外');
+	assert.equal(compoundAdjectiveOf(common('超長い普通名詞の例'), suffixAdj('っぽい'), none), null, '結合後11文字以上は除外');
+	assert.equal(compoundAdjectiveOf(common('猫', '一般', null), suffixAdj('っぽい'), none), null, '名詞に読みが無い');
+	assert.equal(compoundAdjectiveOf(common('猫'), suffixAdj('っぽい', 'っぽい', null), none), null, '接尾辞に読みが無い');
+
+	// /forget による除外
+	assert.equal(compoundAdjectiveOf(common('猫'), suffixAdj('っぽい'), new Set(['猫っぽい'])), null, '結合語で /forget 済み');
+	assert.equal(compoundAdjectiveOf(common('猫'), suffixAdj('っぽい'), new Set(['猫'])), null, '名詞側で /forget 済み');
+	assert.equal(compoundAdjectiveOf(common('宇宙'), suffixNa('的'), new Set(['宇宙的'])), null, '語幹(〜的)で /forget 済み');
+	assert.equal(compoundAdjectiveOf(common('宇宙'), suffixNa('的'), new Set(['宇宙的な'])), null, '結合語(〜的な)で /forget 済み');
+});
+
+test('adjectivesOf は単一トークンと2トークン結合の形容詞をまとめて取り出し、否定の接頭辞の直後だけスキップする', () => {
+	const prefix = s => token(s, ['接頭辞', '*', '*', '*']);
+	const tokens = [
+		common('猫'),
+		suffixAdj('っぽかっ', 'っぽい'),
+		prefix('非'),
+		naNoun('科学的'),
+		prefix('不'),
+		common('自然'),
+		suffixNa('的'),
+		prefix('超'),
+		adj('かわいい'),
+		prefix('超'),
+		common('犬'),
+		suffixAdj('っぽい'),
+		naNoun('シュール'),
+		common('宇宙'),
+		suffixNa('的'),
+		adj('美味しかった', '美味しい'),
+	];
+	assert.deepEqual(adjectivesOf(tokens, none), ['猫っぽい', 'かわいい', '犬っぽい', 'シュールな', '宇宙的な', '美味しい']);
 });

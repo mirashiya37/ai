@@ -66,3 +66,23 @@ test('Sudachi: イ形容詞とナ形容詞(形状詞・形状詞可能)を判定
 	assert.deepEqual(extracted[1], ['不気味な', 'レトロな', 'やさしい']);
 	assert.deepEqual(extracted[2], []);
 });
+
+test('Sudachi: 2トークン結合(名詞+っぽい/らしい/的)を抽出し、代名詞・伝聞のらしい・否定接頭辞の直後を除外する', { skip: skipReason('sudachipy') }, async () => {
+	const { sudachi } = await import('../built/modules/keyword/sudachi.js');
+	const { adjectivesOf } = await import('../built/modules/keyword/token-filter.js');
+	const none = new Set();
+	const res = await sudachi([
+		'猫っぽかったし昭和っぽい喫茶店で宇宙的な話をした',
+		'初音ミクっぽい声と猫らしい動きだった',
+		'明日は雨らしいしそれっぽい理由を田中っぽい人が言った',
+		'非科学的な話や非日常的な体験',
+		'超かわいいし超猫っぽい仕草で超人っぽい動きだった',
+	], 'sudachipy', 'full');
+
+	const extracted = res.map(tokens => adjectivesOf(tokens, none));
+	assert.deepEqual(extracted[0], ['猫っぽい', '昭和っぽい', '宇宙的な']);
+	assert.deepEqual(extracted[1], ['初音ミクっぽい', '猫らしい']);
+	assert.deepEqual(extracted[2], []);
+	assert.deepEqual(extracted[3], [], '否定の接頭辞「非」の直後は意味が逆になるため除外');
+	assert.deepEqual(extracted[4], ['かわいい', '猫っぽい', '超人っぽい'], '強調の接頭辞「超」の直後や1語名詞「超人」は対象');
+});

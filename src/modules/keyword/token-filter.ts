@@ -1,6 +1,7 @@
 // トークンは MeCab(IPADIC)と同じ並び: [表層形, 品詞, 品詞細分類1, 品詞細分類2, 品詞細分類3, 活用型, 活用形, 原形, 読み]
 import { katakanaToHiragana } from '@/utils/japanese.js';
 import { normalizeKeyword } from '@/utils/keyword-trend.js';
+import { KEYWORD_MAX_LENGTH } from '@/utils/gen-item-with-keyword.js';
 
 export type KeywordKind = 'proper' | 'common';
 
@@ -16,6 +17,10 @@ const NA_ADJECTIVE_MIN_LENGTH = 2;
 
 const HIRAGANA_ONLY = /^[ぁ-ゟー]+$/;
 const ALNUM_ONLY = /^[\x21-\x7Eａ-ｚＡ-Ｚ０-９]+$/;
+const SINGLE_KANJI = /^[\u4E00-\u9FFF]$/;
+
+/** 直前に付くと後ろの語の意味が逆になる否定の接頭辞 */
+const NEGATIVE_PREFIXES: ReadonlySet<string> = new Set(['非', '不', '無', '未', '反']);
 
 /**
  * 普通名詞のうち、覚えてよいもの。
@@ -144,6 +149,69 @@ export function adjectiveBaseOf(token: string[], ignored: ReadonlySet<string>): 
 	}
 
 	return null;
+}
+
+/** 2トークン結合(名詞+接尾辞)の前半に使える名詞か */
+function isCompoundAdjectiveNoun(token: string[]): boolean {
+	if (token[8] == null) return false;
+	const surface = token[0];
+	if (!surface) return false;
+
+	if (isLearnableProperNoun(token)) {
+		return surface.length >= 2;
+	}
+
+	const isCommonNoun = token[1] === '名詞' && (token[2] === '一般' || (token[2] === '普通名詞' && token[3] === '一般'));
+	if (!isCommonNoun) return false;
+	if (HIRAGANA_ONLY.test(surface) || ALNUM_ONLY.test(surface)) return false;
+
+	return surface.length >= 2 || SINGLE_KANJI.test(surface);
+}
+
+/**
+ * 隣り合う2トークン(名詞 + 接尾辞)から修飾語を1つ作る。対象外なら null。
+ * - 名詞 + 接尾辞(形容詞的: 「っぽい」「らしい」) → 例: 「猫っぽい」「昭和らしい」(活用形も原形に揃える)
+ * - 名詞 + 接尾辞(形状詞的: 「的」) → 例: 「宇宙的な」「伝説的な」(末尾に「な」を付ける)
+ * 結合後が KEYWORD_MAX_LENGTH 文字を超える語や、名詞・結合語・語幹が /forget 済みの語は除く。
+ */
+export function compoundAdjectiveOf(prev: string[], next: string[], ignored: ReadonlySet<string>): string | null {
+	if (!isCompoundAdjectiveNoun(prev) || next[8] == null) return null;
+
+	const nextBase = next[7];
+	let suffix: string | null = null;
+	if (next[1] === '接尾辞' && next[2] === '形容詞的' && (nextBase === 'っぽい' || nextBase === 'らしい')) {
+		suffix = nextBase;
+	} else if (next[1] === '接尾辞' && next[2] === '形状詞的' && nextBase === '的') {
+		suffix = '的な';
+	}
+	if (suffix == null) return null;
+
+	const noun = prev[0];
+	const compound = noun + suffix;
+	if (compound.length > KEYWORD_MAX_LENGTH) return null;
+
+	if (ignored.has(compound) || ignored.has(noun) || isExcludedAdjective(compound)) return null;
+	if (suffix === '的な' && ignored.has(compound.slice(0, -1))) return null;
+
+	return compound;
+}
+
+/**
+ * 形態素解析のトークン配列から、学習対象となる形容詞(単一トークンおよび名詞+接尾辞の2トークン結合)を取り出す。
+ * 直前のトークンが否定の接頭辞(「非」「不」「無」「未」「反」)のときは、接頭辞を落として意味が逆になるのを防ぐためスキップする。
+ */
+export function adjectivesOf(tokens: string[][], ignored: ReadonlySet<string>): string[] {
+	const results: string[] = [];
+	for (let i = 0; i < tokens.length; i++) {
+		if (i > 0 && tokens[i - 1][1] === '接頭辞' && NEGATIVE_PREFIXES.has(tokens[i - 1][0])) continue;
+		const adj = adjectiveBaseOf(tokens[i], ignored);
+		if (adj != null) results.push(adj);
+		if (i + 1 < tokens.length) {
+			const compound = compoundAdjectiveOf(tokens[i], tokens[i + 1], ignored);
+			if (compound != null) results.push(compound);
+		}
+	}
+	return results;
 }
 
 /**

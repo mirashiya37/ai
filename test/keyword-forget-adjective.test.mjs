@@ -83,6 +83,9 @@ test('語幹だけで /forget したときも、学習済みのナ形容詞(〜�
 		cols._keyword_learnedAdjectives.insert([
 			{ keyword: 'シュールな', learnedAt: now },
 			{ keyword: '奇妙な', learnedAt: now },
+			{ keyword: '猫っぽい', learnedAt: now },
+			{ keyword: '猫らしい', learnedAt: now },
+			{ keyword: '猫的な', learnedAt: now },
 		]);
 
 		const replies = [];
@@ -95,9 +98,20 @@ test('語幹だけで /forget したときも、学習済みのナ形容詞(〜�
 
 		const handled = await hooks.mentionHook(msg);
 		assert.equal(handled, true);
-		assert.deepEqual(cols._keyword_learnedAdjectives.find().map(doc => doc.keyword), ['奇妙な']);
+		assert.deepEqual(cols._keyword_learnedAdjectives.find().map(doc => doc.keyword), ['奇妙な', '猫っぽい', '猫らしい', '猫的な']);
 		assert.deepEqual(mod.getData().ignored, ['シュール']);
 		assert.equal(replies[0], '「シュール」を忘れて、覚えないようにしました');
+
+		const handledNoun = await hooks.mentionHook({
+			text: '/forget 猫',
+			extractedText: '/forget 猫',
+			user: { username: 'master_user', host: null },
+			reply: text => replies.push(text),
+		});
+		assert.equal(handledNoun, true);
+		assert.deepEqual(cols._keyword_learnedAdjectives.find().map(doc => doc.keyword), ['奇妙な']);
+		assert.deepEqual(mod.getData().ignored, ['シュール', '猫']);
+		assert.equal(replies[1], '「猫」を忘れて、覚えないようにしました');
 	} finally {
 		globalThis.setTimeout = realSetTimeout;
 		globalThis.setInterval = realSetInterval;
