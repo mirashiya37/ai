@@ -3,6 +3,13 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk6.10.0
+
+機能追加
+
+- `aichat` と Gemini 独り言のプロンプトを外部ファイル(UTF-8・上限 100KB)から読み込める設定 `promptFile` / `notingGeminiPromptFile` を `config.json` に追加した([config.md](config.md)、[features.md](features.md))。
+  - 読み込み失敗・サイズ超過・空ファイルのときはログを出して `prompt` / `notingGeminiPrompt`(未設定なら内蔵プロンプト)へフォールバックする。
+
 ## 2.0.1-mk6.9.0
 
 機能追加
