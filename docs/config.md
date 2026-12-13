@@ -41,12 +41,18 @@
 | 項目 | 既定 | 内容 |
 |---|---|---|
 | `geminiProApiKey` | なし | Gemini の API キー。秘密の値 |
+| `geminiModel` | `gemini-3.5-flash-lite` | 通常時・`&gemini-flash`・Gemini 独り言で使う Gemini のモデル ID |
+| `geminiProModel` | `gemini-3.8-flash` | `&gemini-pro` 指定時に使う Gemini のモデル ID |
 | `pLaMoApiKey` | なし | PLaMo の API キー。秘密の値 |
 | `prompt` | 内蔵のプロンプト | aichat のプロンプト(口調や返答のルール)。書けば置き換わる |
+| `aichatLocalOnly` | 無効(`false`) | `true` のとき、`aichat` コマンドをこのサーバーのローカルユーザーのみに限定する(リモートからの呼び出しは断る) |
 | `aichatRandomTalkEnabled` | 無効 | `true` で、藍からタイムラインの誰かに話しかける |
 | `aichatRandomTalkProbability` | `0.02` | 話しかける確率(0〜1 の小数。1 に近いほど出やすい) |
 | `aichatRandomTalkIntervalMinutes` | `720` | タイムラインを見て、話しかけるかを決める間隔(分) |
 | `aichatGroundingWithGoogleSearchAlwaysEnabled` | 無効 | `true` で、メンションへの返答で、いつも Google 検索を使う |
+| `notingGeminiEnabled` | 無効 | `true` で、独り言(`noting`)の一部に Gemini で生成した投稿を混ぜる(`geminiProApiKey` が必要) |
+| `notingGeminiRate` | `0.2` | 独り言を Gemini で生成する確率(0〜1。範囲外は既定値) |
+| `notingGeminiPrompt` | 内蔵の独り言プロンプト | Gemini 独り言用のプロンプト。書けば置き換わる |
 
 ## マスターのあだ名(独自機能)
 

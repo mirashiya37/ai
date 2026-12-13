@@ -44,6 +44,8 @@
 | `keyword-note-filter.test.mjs` | 学習: Bot の投稿の除外(`note-filter.ts`) | Bot の投稿は除く、Bot でない・情報が無い投稿は除かない |
 | `keyword-learn-interval.test.mjs` | 学習: 間隔(`learn-interval.ts`)と予約 | 15〜45分の一様で平均30分、乱数の端の値、学習が失敗しても予約が続く(要 config.json) |
 | `keyword-forget-adjective.test.mjs` | 学習: 覚えない形容詞の忘却(`keyword` モジュール) | 覚えない形容詞の一覧に当てはまる語が、日付が変わったときの忘却で消える(要 config.json) |
+| `aichat-gemini.test.mjs` | AI との会話(`aichat/gemini-model.ts`、`aichat` モジュール) | Gemini モデル ID の既定値・上書き・不正値フォールバック・URL 生成、ローカルユーザー判定、`aichatLocalOnly` によるリモート拒否とスレッド割り込み時の履歴維持(要 config.json) |
+| `noting-gemini-note.test.mjs` | 独り言の Gemini 生成(`noting/gemini-note.ts`、`noting` モジュール) | 生成確率の正規化、ヒント語句抽出、日本時間の時間帯判定、プロンプト組み立て、MFM 無害化・長さ制限、`thought` 除外、失敗・空出力時のログ(キー非出力)とテンプレートへのフォールバック(要 config.json) |
 | `noting-pick-note.test.mjs` | 独り言(`pick-note.ts`、`noting` モジュール) | 語句を使うテンプレートが30%、均等に選ばれる、1日に平均21.6件(要 config.json) |
 | `reminder-notify.test.mjs` | リマインダーの催促(`reminder` モジュール) | 放っておかれた回数に応じた言い方、2ヶ月を過ぎたら 10% で忘れる、消すときに登録したキーで待ち受けを解除する、日時を指定したものは1回だけ知らせて消す(要 config.json) |
 | `reminder-register.test.mjs` | リマインダーの登録(`reminder` モジュール) | 内容に空白・改行があっても最初の語が消えない、大文字小文字を残す、内容も引用もなければ断る、日時を指定した登録(タイマー・返事・断る範囲・日時と読まない言葉・一覧)(要 config.json) |

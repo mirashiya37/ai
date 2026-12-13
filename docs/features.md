@@ -183,6 +183,7 @@ upstream(`syuilo/ai`)に対して、このフォークで追加・変更した�
 - 固定のセリフが同じものになる間隔は、平均で約5日に1回(1日に平均15.1件を75種から選ぶ)。以前(約5.4日に1回)と同じくらいに保っている。
 - アイテムを使うテンプレートで学習した名詞が使われるのは60%(`KEYWORD_RATE`)、形容詞も含めると72%で、残りは従来の語彙。
   学習した語句が文面に出るのは、1日に平均3.9〜4.7件(以前は0.17件)。
+- `config.json` で `notingGeminiEnabled: true` と `geminiProApiKey` を設定すると、`notingGeminiRate`(既定 20%)の確率でテンプレートの代わりに Gemini で生成した独り言を投稿する(詳細は下の「AI との会話(`aichat`)と Gemini 独り言」)。
 
 ## 定期投稿の時刻(日本標準時)
 
@@ -348,3 +349,18 @@ remind 21時 お風呂                ← 時刻だけなら今日。過ぎて�
 - MFM の絵文字コードとして解釈されないもの(URL・コード・`<plain>`・時刻の `12:34:56`・リモート絵文字など)や、一覧にないショートコードは無視し、後続の Unicode 絵文字・語句の判定へ進む。
 - 存在するカスタム絵文字が2種類以上含まれるときは、リアクションをキャンセルする。
 - 初回の `emojis` API 取得に失敗して一覧が空のときは、安全側に倒してカスタム絵文字には反応しない(取得できるまで1分おきに再試行し、定期更新に失敗したときは前回のキャッシュを維持する)。
+
+## AI との会話(`aichat`)と Gemini 独り言
+
+`aichat` コマンドと `noting` の独り言で、Gemini API の現行モデルを利用する([config.md](config.md) の「aichat」)。
+
+- **モデル指定(`src/modules/aichat/gemini-model.ts`)**:
+  - 通常時・`&gemini`・`&gemini-flash`・Gemini 独り言の既定モデルは `gemini-3.5-flash-lite`、`&gemini-pro` 指定時は `gemini-3.8-flash`。
+  - `config.json` の `geminiModel` / `geminiProModel` で上書きできる(空文字や不正な文字は既定値に戻す)。
+- **ローカルユーザー限定(`aichatLocalOnly`、既定 `false`)**:
+  - `true` のとき、自サーバーのローカルユーザー(`user.host == null`)からの `aichat` メンションおよび会話返信のみ受け付ける。
+  - リモートユーザーからの呼び出しや会話スレッドへの割り込みには、ローカル限定である旨を返信して断る(進行中のローカルユーザーとの会話履歴は維持する)。
+- **Gemini 独り言(`src/modules/noting/gemini-note.ts`)**:
+  - `notingGeminiEnabled: true` かつ `geminiProApiKey` が設定されているとき、独り言投稿のうち `notingGeminiRate`(既定 0.2)の確率で Gemini が短い独り言を生成して投稿する(`notingGeminiPrompt` でプロンプトを上書き可能。出力上限は 1024 トークン)。
+  - 日本時間の日時・時間帯と、学習済み語句の一部(最大3語)をヒントとして Gemini API へ送信する。生成結果は `neutralizeMfm()` を通してメンション・MFM・ハッシュタグ・リンクを無害化し、空文字・200文字超・API エラー時は従来のテンプレート独り言にフォールバックする。
+  - API キーは `x-goog-api-key` ヘッダーで送り、エラーログにはステータスコード等のみ記録してキーを出さない。
