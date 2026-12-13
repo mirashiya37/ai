@@ -359,6 +359,8 @@ remind 21時 お風呂                ← 時刻だけなら今日。過ぎて�
 - **ローカルユーザー限定(`aichatLocalOnly`、既定 `false`)**:
   - `true` のとき、自サーバーのローカルユーザー(`user.host == null`)からの `aichat` メンションおよび会話返信のみ受け付ける。
   - リモートユーザーからの呼び出しや会話スレッドへの割り込みには、ローカル限定である旨を返信して断る(進行中のローカルユーザーとの会話履歴は維持する)。
+- **プロンプトの外部ファイル読み込み(`src/utils/load-prompt-file.ts`)**:
+  - `config.json` の `promptFile` / `notingGeminiPromptFile` で、プロンプトを別ファイル(UTF-8)から起動時に読み込める(Docker では `data/` 配下に置くか別途マウントし、変更後は再起動で反映する)。読み込めたときは `prompt` / `notingGeminiPrompt` より優先し、ファイルが無い・読めない・空のときはログを出して `prompt` / `notingGeminiPrompt`(未設定なら内蔵プロンプト)へフォールバックする。
 - **Gemini 独り言(`src/modules/noting/gemini-note.ts`)**:
   - `notingGeminiEnabled: true` かつ `geminiProApiKey` が設定されているとき、独り言投稿のうち `notingGeminiRate`(既定 0.3)の確率で Gemini が短い独り言を生成して投稿する(`notingGeminiPrompt` でプロンプトを上書き可能。出力上限は 1024 トークン)。
   - 日本時間の日時・時間帯と、学習済み語句の一部(最大3語)をヒントとして Gemini API へ送信する。生成結果は `neutralizeMfm()` を通してメンション・MFM・ハッシュタグ・リンクを無害化し、空文字・200文字超・API エラー時は従来のテンプレート独り言にフォールバックする。

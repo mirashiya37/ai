@@ -22,6 +22,8 @@ type Config = {
 	geminiProModel?: string;
 	pLaMoApiKey?: string;
 	prompt?: string;
+	/** aichat のプロンプトを読み込むファイルパス(読み込み失敗・空のときは prompt にフォールバック) */
+	promptFile?: string;
 	/** aichat コマンドをローカルユーザーのみに限定するか(既定 false) */
 	aichatLocalOnly?: boolean;
 	aichatRandomTalkEnabled?: boolean;
@@ -34,6 +36,8 @@ type Config = {
 	notingGeminiRate?: number;
 	/** Gemini 独り言用のプロンプト(省略時は内蔵の藍の独り言プロンプト) */
 	notingGeminiPrompt?: string;
+	/** Gemini 独り言用のプロンプトを読み込むファイルパス(読み込み失敗・空のときは notingGeminiPrompt にフォールバック) */
+	notingGeminiPromptFile?: string;
 	mecab?: string;
 	mecabDic?: string;
 	sudachi?: string;
@@ -53,8 +57,14 @@ type Config = {
 };
 
 import config from '../config.json' with { type: 'json' };
+import { resolvePromptFromFile } from '@/utils/load-prompt-file.js';
 
 config.wsUrl = config.host.replace('http', 'ws');
 config.apiUrl = config.host + '/api';
+
+// upstream の export 行を維持するため、同じ config オブジェクトを Config 型として書き換える
+const resolvedConfig = config as unknown as Config;
+resolvedConfig.prompt = resolvePromptFromFile(resolvedConfig.promptFile, resolvedConfig.prompt, { label: 'promptFile' });
+resolvedConfig.notingGeminiPrompt = resolvePromptFromFile(resolvedConfig.notingGeminiPromptFile, resolvedConfig.notingGeminiPrompt, { label: 'notingGeminiPromptFile' });
 
 export default config as Config;

@@ -70,6 +70,7 @@
 | `utils-notify-master.test.mjs` | マスターへのチャット通知(`src/utils/notify-master.ts`) | ユーザー名からIDを引いて送信、キャッシュ済みID指定時はAPI省略、未設定時は何もしない、失敗時は例外を投げずコールバックへ渡す |
 | `utils-gen-item-with-keyword.test.mjs` | 学習した語句を混ぜたアイテム生成(`src/utils/gen-item-with-keyword.ts`) | 学習した形容詞＋名詞・形容詞＋既存アイテム・既存接頭辞＋名詞・修飾語なし、長さ上限、同日再現性、`learnedBefore` フィルタ |
 | `utils-keyword-trend.test.mjs` | 「よく見かけた言葉」の日次・週次・月次集計(`src/utils/keyword-trend.ts`) | 投稿数順の上位取得とリセット、件数付き最大10件取得(`takeTrendWithCount`)、日次・週次・月次の独立カウントとリセット、投稿ID重複・1投稿内重複・1収集周期内同一ユーザー連投の除外、全角・半角(NFKC)と英字の大文字・小文字の合算と最頻表記の選出、同率時の日本語優先、スナップショット取り出しと復元(`takeTrendSnapshot` / `restoreTrendSnapshot`)、単一表記の文字列保持と昇格、`trend.json` 永続化と旧 `_keyword_trend` からの自動移行、旧形式データの互換、特別なプロパティ名の安全性、空配列・既読のみ時の未更新 |
+| `utils-load-prompt-file.test.mjs` | プロンプトの外部ファイル読み込み(`src/utils/load-prompt-file.ts`) | 相対パス・絶対パス・UTF-8 BOM 除去、`fallback` より優先、未指定・空文字時はログ無しで `fallback`、存在しないファイル・空ファイル・サイズ上限超過・ディレクトリ・文字列以外の指定時はログを出して `fallback` |
 
 ## 書くときの注意
 

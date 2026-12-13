@@ -45,6 +45,7 @@
 | `geminiProModel` | `gemini-3.8-flash` | `&gemini-pro` 指定時に使う Gemini のモデル ID |
 | `pLaMoApiKey` | なし | PLaMo の API キー。秘密の値 |
 | `prompt` | 内蔵のプロンプト | aichat のプロンプト(口調や返答のルール)。書けば置き換わる |
+| `promptFile` | なし | aichat のプロンプトを読み込むファイルパス(相対パスは作業ディレクトリ基準。UTF-8・上限 100KB・前後の空白と改行は除く)。読み込めたときは `prompt` より優先し、読み込み失敗・サイズ超過・空ファイルのときはログを出して `prompt`(未設定なら内蔵プロンプト)にフォールバックする。Docker では `data/` の下に置いて `"data/prompt.txt"` のように指定する(または compose で別途マウントする)。ファイルを変えたら Bot を再起動する |
 | `aichatLocalOnly` | 無効(`false`) | `true` のとき、`aichat` コマンドをこのサーバーのローカルユーザーのみに限定する(リモートからの呼び出しは断る) |
 | `aichatRandomTalkEnabled` | 無効 | `true` で、藍からタイムラインの誰かに話しかける |
 | `aichatRandomTalkProbability` | `0.02` | 話しかける確率(0〜1 の小数。1 に近いほど出やすい) |
@@ -53,6 +54,7 @@
 | `notingGeminiEnabled` | 無効 | `true` で、独り言(`noting`)の一部に Gemini で生成した投稿を混ぜる(`geminiProApiKey` が必要) |
 | `notingGeminiRate` | `0.3` | 独り言を Gemini で生成する確率(0〜1。範囲外は既定値) |
 | `notingGeminiPrompt` | 内蔵の独り言プロンプト | Gemini 独り言用のプロンプト。書けば置き換わる |
+| `notingGeminiPromptFile` | なし | Gemini 独り言用のプロンプトを読み込むファイルパス(相対パスは作業ディレクトリ基準。UTF-8・上限 100KB・前後の空白と改行は除く)。読み込めたときは `notingGeminiPrompt` より優先し、読み込み失敗・サイズ超過・空ファイルのときはログを出して `notingGeminiPrompt`(未設定なら内蔵プロンプト)にフォールバックする。Docker での置き場所と再起動の扱いは `promptFile` と同じ |
 
 ## マスターのあだ名(独自機能)
 
