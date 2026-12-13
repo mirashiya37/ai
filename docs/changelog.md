@@ -3,6 +3,15 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk6.9.0
+
+機能追加
+
+- `aichat` で使う Gemini の既定モデルを `gemini-3.5-flash-lite`、`&gemini-pro` 指定時を `gemini-3.8-flash` に更新し、`config.json` の `geminiModel` / `geminiProModel` で上書きできるようにした([config.md](config.md)、[features.md](features.md))。
+- `aichat` コマンドをローカルユーザーのみに限定できる設定 `aichatLocalOnly`(既定 `false`)を追加し、`true` のときはリモートユーザーからの呼び出しやスレッド割り込みに断りの返信を返すようにした([features.md](features.md))。
+- 独り言(`noting`)に Gemini で生成した短い投稿を一定の割合で混ぜられる機能(`notingGeminiEnabled`、`notingGeminiRate`、`notingGeminiPrompt`)を追加した([config.md](config.md)、[features.md](features.md))。
+  - 生成文は `neutralizeMfm()` で無害化し、API エラー・空出力・文字数超過時は従来のテンプレート独り言にフォールバックする。
+
 ## 2.0.1-mk6.8.0
 
 機能追加
