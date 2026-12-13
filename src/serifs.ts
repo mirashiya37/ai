@@ -590,6 +590,7 @@ export default {
 		nothing: type => `あぅ... ${type}のAPIキーが登録されてないみたいです`,
 		error: type => `うぇ...${type}でエラーが発生しちゃったみたいです。gemini-flashだと動くかも？`,
 		post: (text, type) => `${text} (${type}) #aichat`,
+		localOnly: 'ごめんなさい、この機能はこのサーバーの方限定なんです...',
 	},
 
 	sleepReport: {

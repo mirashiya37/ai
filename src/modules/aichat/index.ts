@@ -8,6 +8,7 @@ import urlToBase64 from '@/utils/url2base64.js';
 import urlToJson from '@/utils/url2json.js';
 import got from 'got';
 import loki from 'lokijs';
+import { buildGeminiApiUrl, resolveGeminiModel, isLocalUser } from './gemini-model.js';
 
 type AiChat = {
 	question: string;
@@ -391,6 +392,12 @@ export default class extends Module {
 			this.log('AiChat requested');
 		}
 
+		if (config.aichatLocalOnly && !isLocalUser(msg.user)) {
+			this.log('AiChat rejected: remote user');
+			msg.reply(serifs.aichat.localOnly);
+			return true;
+		}
+
 		// msg.idをもとにnotes/conversationを呼び出し、会話中のidかチェック
 		const conversationData = await this.ai.api('notes/conversation', { noteId: msg.id });
 
@@ -473,6 +480,12 @@ export default class extends Module {
 		if (exist == null) {
 			this.log('conversationData is not found.');
 			return false;
+		}
+
+		if (config.aichatLocalOnly && !isLocalUser(msg.user)) {
+			this.log('AiChat context rejected: remote user');
+			msg.reply(serifs.aichat.localOnly);
+			return true;
 		}
 
 		// 見つかった場合はunsubscribe&removeし、回答。今回のでsubscribe,insert,timeout設定
@@ -602,10 +615,18 @@ export default class extends Module {
 
 		// Gemini API用にAPIのURLと置き換え用タイプを変更
 		if (msg.includes([KIGO + GEMINI_FLASH])) {
-			exist.api = GEMINI_20_FLASH_API;
+			exist.api = buildGeminiApiUrl(resolveGeminiModel({
+				variant: 'flash',
+				configModel: config.geminiModel,
+				configProModel: config.geminiProModel,
+			}));
 			reKigoType = RegExp(KIGO + GEMINI_FLASH, 'i');
 		} else if (msg.includes([KIGO + GEMINI_PRO])) {
-			exist.api = GEMINI_15_PRO_API;
+			exist.api = buildGeminiApiUrl(resolveGeminiModel({
+				variant: 'pro',
+				configModel: config.geminiModel,
+				configProModel: config.geminiProModel,
+			}));
 			reKigoType = RegExp(KIGO + GEMINI_PRO, 'i');
 		}
 
@@ -644,7 +665,11 @@ export default class extends Module {
 				aiChat = {
 					question: question,
 					prompt: prompt,
-					api: GEMINI_20_FLASH_API,
+					api: buildGeminiApiUrl(resolveGeminiModel({
+						variant: 'default',
+						configModel: config.geminiModel,
+						configProModel: config.geminiProModel,
+					})),
 					key: config.geminiProApiKey,
 					history: exist.history,
 					friendName: friendName,
