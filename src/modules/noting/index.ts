@@ -7,10 +7,10 @@ import { pickNote } from './pick-note.js';
 import { generateGeminiNote, normalizeGeminiNoteRate } from './gemini-note.js';
 
 /** 10分ごとに、独り言を投稿する確率 */
-const POST_RATE = 0.15;
+const POST_RATE = 0.21;
 
 /** 独り言を、学習した語句を使うテンプレートから選ぶ確率 */
-const KEYWORD_NOTE_RATE = 0.3;
+const KEYWORD_NOTE_RATE = 0.4;
 
 export default class extends Module {
 	public readonly name = 'noting';

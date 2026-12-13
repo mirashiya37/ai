@@ -2,7 +2,7 @@ import got from 'got';
 import { buildGeminiApiUrl, resolveGeminiModel } from '@/modules/aichat/gemini-model.js';
 import { neutralizeMfm } from '@/utils/neutralize-mfm.js';
 
-export const DEFAULT_GEMINI_NOTE_RATE = 0.2;
+export const DEFAULT_GEMINI_NOTE_RATE = 0.3;
 const MAX_NOTE_LENGTH = 200;
 const MAX_OUTPUT_TOKENS = 1024;
 const REQUEST_TIMEOUT_MS = 15000;

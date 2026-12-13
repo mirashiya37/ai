@@ -30,7 +30,7 @@ type Config = {
 	aichatGroundingWithGoogleSearchAlwaysEnabled?: boolean;
 	/** 独り言(noting)に Gemini で生成した投稿を混ぜるか(既定 false。geminiProApiKey が必要) */
 	notingGeminiEnabled?: boolean;
-	/** 独り言を Gemini で生成する確率(0〜1、既定 0.2) */
+	/** 独り言を Gemini で生成する確率(0〜1、既定 0.3) */
 	notingGeminiRate?: number;
 	/** Gemini 独り言用のプロンプト(省略時は内蔵の藍の独り言プロンプト) */
 	notingGeminiPrompt?: string;

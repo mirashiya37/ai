@@ -35,7 +35,7 @@ test('確率 0 と 1、片方が空のとき、乱数の端の値', () => {
 	assert.equal(pickNote(FIXED, KEYWORD, 0.3, () => 0.9999999999), 'f74');
 });
 
-test('独り言は 1 日に平均 21.6 件、うち 30% が語句を使うテンプレート', { skip: !hasConfig && 'config.json がない' }, async () => {
+test('独り言は 1 日に平均 30.24 件、うち 40% が語句を使うテンプレート', { skip: !hasConfig && 'config.json がない' }, async () => {
 	const require = createRequire(ROOT);
 	const loki = require('lokijs');
 	const config = (await import('../built/config.js')).default;
@@ -65,8 +65,8 @@ test('独り言は 1 日に平均 21.6 件、うち 30% が語句を使うテン
 		for (let i = 0; i < days * 144; i++) mock.timers.tick(10 * 60 * 1000);
 		const perDay = posts.length / days;
 		const keyword = calls.want + calls.see + calls.expire;
-		assert.ok(Math.abs(perDay - 21.6) < 0.3, `per day ${perDay}`);
-		assert.ok(Math.abs(keyword / posts.length - 0.3) < 0.01, `keyword share ${keyword / posts.length}`);
+		assert.ok(Math.abs(perDay - 30.24) < 0.3, `per day ${perDay}`);
+		assert.ok(Math.abs(keyword / posts.length - 0.4) < 0.01, `keyword share ${keyword / posts.length}`);
 		assert.ok(posts.every(t => typeof t === 'string' && t.length > 0));
 	} finally {
 		mock.timers.reset();
