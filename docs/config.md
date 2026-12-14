@@ -43,6 +43,9 @@
 | `geminiProApiKey` | なし | Gemini の API キー。秘密の値 |
 | `geminiModel` | `gemini-3.5-flash-lite` | 通常時・`&gemini-flash`・Gemini 独り言で使う Gemini のモデル ID |
 | `geminiProModel` | `gemini-3.8-flash` | `&gemini-pro` 指定時に使う Gemini のモデル ID |
+| `geminiCustomEmojiEnabled` | 無効(`false`) | `true` で、`aichat`(Gemini) と Gemini 独り言(`noting`)でサーバーのカスタム絵文字を扱う(入力内の絵文字の意味理解・返答への使用・実在チェック) |
+| `geminiCustomEmojiCategories` | `[]`(全カテゴリ) | `geminiCustomEmojiEnabled: true` のとき、出力候補に含めるカスタム絵文字のカテゴリ名の配列(空・未指定なら全カテゴリを対象) |
+| `geminiCustomEmojiIgnoredCategories` | `[]` | `geminiCustomEmojiEnabled: true` のとき、出力候補から除外するカスタム絵文字のカテゴリ名の配列(`geminiCustomEmojiCategories` と併用時は除外を優先。`isSensitive: true` の絵文字は設定にかかわらず常に除外) |
 | `pLaMoApiKey` | なし | PLaMo の API キー。秘密の値 |
 | `prompt` | 内蔵のプロンプト | aichat のプロンプト(口調や返答のルール)。書けば置き換わる |
 | `promptFile` | なし | aichat のプロンプトを読み込むファイルパス(相対パスは作業ディレクトリ基準。UTF-8・上限 100KB・前後の空白と改行は除く)。読み込めたときは `prompt` より優先し、読み込み失敗・サイズ超過・空ファイルのときはログを出して `prompt`(未設定なら内蔵プロンプト)にフォールバックする。Docker では `data/` の下に置いて `"data/prompt.txt"` のように指定する(または compose で別途マウントする)。ファイルを変えたら Bot を再起動する |

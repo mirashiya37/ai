@@ -371,3 +371,8 @@ remind 21時 お風呂                ← 時刻だけなら今日。過ぎて�
   - `notingGeminiEnabled: true` かつ `geminiProApiKey` が設定されているとき、独り言投稿のうち `notingGeminiRate`(既定 0.3)の確率で Gemini が短い独り言を生成して投稿する(`notingGeminiPrompt` でプロンプトを上書き可能。出力上限は 1024 トークン)。
   - 日本時間の日時・時間帯と、学習済み語句の一部(最大3語)をヒントとして Gemini API へ送信する。生成結果は `neutralizeMfm()` を通してメンション・MFM・ハッシュタグ・リンクを無害化し、空文字・200文字超・API エラー時は従来のテンプレート独り言にフォールバックする。
   - API キーは `x-goog-api-key` ヘッダーで送り、エラーログにはステータスコード等のみ記録してキーを出さない。
+- **カスタム絵文字の活用(`src/utils/custom-emojis.ts`、`geminiCustomEmojiEnabled`、既定 `false`)**:
+  - `true` のとき、Misskey の `emojis` API からサーバーのカスタム絵文字一覧(ショートコード・カテゴリ・エイリアス・センシティブ判定)を 30 分キャッシュで取得し、`aichat`(Gemini) と Gemini 独り言(`noting`)で活用する。
+  - **入力の理解(`aichat`)**: ユーザーの投稿・引用・直近会話に含まれる `:name:` を `mfm-js` で検出し、サーバーの全絵文字辞書からエイリアスを引いて `systemInstruction` に補足する。
+  - **出力候補の動的抽出(`aichat`・`noting`)**: `isSensitive: true` と除外カテゴリ(`geminiCustomEmojiIgnoredCategories`)を除いた絵文字から、上限件数(`aichat` は 50 件、`noting` は 30 件)を超える場合のみ Sudachi で抽出した発言・ヒント語句の読み(ひらがな)や時間帯に関連する絵文字を優先し(Sudachi が使えないときはかな・英数字語句の抽出にフォールバック)、残りをランダム補完してプロンプトに渡す(1投稿につき最大2個まで)。
+  - **出力の実在チェック**: 生成結果に含まれる `:name:` をサーバーの実在カタログと照合し、存在しない絵文字コードやセンシティブ絵文字を自動で除去する(`aichat` では URL・コードブロック・時刻を保護し、`noting` では正当なカスタム絵文字以外の MFM・メンション等を従来通り `neutralizeMfm()` で無害化する)。

@@ -9,6 +9,16 @@ import urlToJson from '@/utils/url2json.js';
 import got from 'got';
 import loki from 'lokijs';
 import { buildGeminiApiUrl, resolveGeminiModel, isLocalUser } from './gemini-model.js';
+import {
+	buildInputCustomEmojiHints,
+	extractQueryTerms,
+	filterOutputEmojis,
+	formatCustomEmojiPromptSection,
+	getCustomEmojiCatalog,
+	pickCustomEmojisForPrompt,
+	stripUnknownCustomEmojis,
+	type CustomEmojiCatalog,
+} from '@/utils/custom-emojis.js';
 
 type AiChat = {
 	question: string;
@@ -200,6 +210,41 @@ export default class extends Module {
 				}
 			}
 		}
+		let customEmojiCatalog: CustomEmojiCatalog | null = null;
+		if (config.geminiCustomEmojiEnabled) {
+			customEmojiCatalog = await getCustomEmojiCatalog(this.ai);
+			if (customEmojiCatalog != null) {
+				const recentUserTexts = (aiChat.history ?? [])
+					.filter(h => h.role === 'user')
+					.slice(-2)
+					.map(h => h.content);
+				const inputHints = buildInputCustomEmojiHints([aiChat.question, ...recentUserTexts], customEmojiCatalog);
+				if (inputHints.length > 0) {
+					systemInstructionText += '\n' + inputHints;
+				}
+				const outputPool = filterOutputEmojis(customEmojiCatalog, {
+					categories: config.geminiCustomEmojiCategories,
+					ignoredCategories: config.geminiCustomEmojiIgnoredCategories,
+				});
+				if (outputPool.length > 0) {
+					const maxTotal = 50;
+					const queryTerms = outputPool.length > maxTotal
+						? await extractQueryTerms(aiChat.question, {
+							sudachi: config.sudachi,
+							log: this.log,
+						})
+						: [];
+					const candidates = pickCustomEmojisForPrompt(outputPool, queryTerms, {
+						maxTotal,
+						maxMatched: 30,
+					});
+					const emojiSection = formatCustomEmojiPromptSection(candidates, { maxPerReply: 2 });
+					if (emojiSection.length > 0) {
+						systemInstructionText += '\n' + emojiSection;
+					}
+				}
+			}
+		}
 		const systemInstruction: GeminiSystemInstruction = {role: 'system', parts: [{text: systemInstructionText}]};
 
 		parts = [{text: aiChat.question}];
@@ -292,7 +337,13 @@ export default class extends Module {
 							}
 						}
 					}
-					responseText += groundingMetadata;
+					if (customEmojiCatalog != null) {
+						responseText = stripUnknownCustomEmojis(responseText, customEmojiCatalog);
+						if (responseText.trim().length === 0) responseText = '';
+					}
+					if (responseText.length > 0) {
+						responseText += groundingMetadata;
+					}
 				}
 			}
 		} catch (err: unknown) {

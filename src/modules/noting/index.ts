@@ -5,6 +5,7 @@ import { getLearnedKeywords, getLearnedAdjectives, genItemWithKeyword } from '@/
 import config from '@/config.js';
 import { pickNote } from './pick-note.js';
 import { generateGeminiNote, normalizeGeminiNoteRate } from './gemini-note.js';
+import { getCustomEmojiCatalog } from '@/utils/custom-emojis.js';
 
 /** 10分ごとに、独り言を投稿する確率 */
 const POST_RATE = 0.21;
@@ -50,13 +51,20 @@ export default class extends Module {
 		}
 	}
 
-	private fetchGeminiNote() {
+	private async fetchGeminiNote() {
+		const customEmojiCatalog = config.geminiCustomEmojiEnabled
+			? await getCustomEmojiCatalog(this.ai)
+			: null;
 		return generateGeminiNote({
 			apiKey: config.geminiProApiKey!,
 			model: config.geminiModel,
 			basePrompt: config.notingGeminiPrompt,
 			keywords: getLearnedKeywords(this.ai),
 			log: this.log,
+			customEmojiCatalog,
+			customEmojiCategories: config.geminiCustomEmojiCategories,
+			customEmojiIgnoredCategories: config.geminiCustomEmojiIgnoredCategories,
+			sudachi: config.sudachi,
 		});
 	}
 

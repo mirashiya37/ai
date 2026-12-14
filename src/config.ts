@@ -20,6 +20,12 @@ type Config = {
 	geminiModel?: string;
 	/** Gemini の &gemini-pro で使うモデル ID(既定 gemini-3.8-flash) */
 	geminiProModel?: string;
+	/** Gemini を使った会話(aichat)・独り言(noting)でサーバーのカスタム絵文字を扱うか(既定 false) */
+	geminiCustomEmojiEnabled?: boolean;
+	/** 出力候補に含めるカスタム絵文字のカテゴリ(未指定・空なら全カテゴリ) */
+	geminiCustomEmojiCategories?: string[];
+	/** 出力候補から除外するカスタム絵文字のカテゴリ(既定空。許可カテゴリより優先) */
+	geminiCustomEmojiIgnoredCategories?: string[];
 	pLaMoApiKey?: string;
 	prompt?: string;
 	/** aichat のプロンプトを読み込むファイルパス(読み込み失敗・空のときは prompt にフォールバック) */

@@ -13,6 +13,7 @@ import {
 	generateGeminiNote,
 } from '../built/modules/noting/gemini-note.js';
 import { DEFAULT_GEMINI_MODEL } from '../built/modules/aichat/gemini-model.js';
+import { buildCustomEmojiCatalog } from '../built/utils/custom-emojis.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const hasConfig = existsSync(ROOT + 'config.json');
@@ -72,6 +73,92 @@ test('sanitizeGeminiNote は MFM・メンションを無害化し、空や長文
 	assert.doesNotMatch(safe, /[@#$[\]]/);
 	assert.equal(sanitizeGeminiNote('   '), null);
 	assert.equal(sanitizeGeminiNote('あ'.repeat(201)), null);
+});
+
+test('sanitizeGeminiNote はカスタム絵文字カタログがあるとき実在の非センシティブ絵文字だけ許可する', () => {
+	const catalog = buildCustomEmojiCatalog([
+		{ name: 'purin', category: '食べ物', aliases: ['ぷりん'], isSensitive: false },
+		{ name: 'nsfw_pic', category: 'その他', aliases: ['ひみつ'], isSensitive: true },
+	]);
+	const res = sanitizeGeminiNote(
+		'プリン食べたいです :PURIN: :fake_emoji: :nsfw_pic: @everyone #tag $[tada わーい] https://example.com/:purin:',
+		catalog,
+	);
+	assert.ok(res != null);
+	assert.match(res, /:purin:/);
+	assert.doesNotMatch(res, /:fake_emoji:/);
+	assert.doesNotMatch(res, /:nsfw_pic:/);
+	assert.doesNotMatch(res, /[@#$[\]]/);
+	assert.doesNotMatch(res, /https?:\/\//);
+
+	// 捏造絵文字のみの出力は空になり null を返す
+	assert.equal(sanitizeGeminiNote(':fake_emoji:', catalog), null);
+});
+
+test('generateGeminiNote はカスタム絵文字カタログ指定時に候補を渡し出力を検証する', async () => {
+	// 30件以下のときは Sudachi を呼ばずに全件を候補に渡す
+	const smallCatalog = buildCustomEmojiCatalog([
+		{ name: 'purin', category: '食べ物', aliases: ['ぷりん'], isSensitive: false },
+		{ name: 'ohayo', category: 'あいさつ', aliases: ['おはよう', 'あさ'], isSensitive: false },
+		{ name: 'ignored_one', category: '文字', aliases: ['ぷりん'], isSensitive: false },
+	]);
+	let analyzeCalls = 0;
+	let capturedSystem = '';
+	const text = await generateGeminiNote({
+		apiKey: 'SECRET-KEY-123',
+		keywords: ['プリン'],
+		now: new Date('2026-12-13T00:00:00Z'), // JST 09:00 (朝)
+		customEmojiCatalog: smallCatalog,
+		customEmojiIgnoredCategories: ['文字'],
+		analyzeTokens: async () => {
+			analyzeCalls++;
+			return [[['プリン', '名詞', '普通名詞', '*', '*', '*', '*', 'プリン', 'プリン']]];
+		},
+		postJson: async (_url, _key, payload) => {
+			capturedSystem = payload.systemInstruction.parts[0].text;
+			return {
+				candidates: [{
+					finishReason: 'STOP',
+					content: { parts: [{ text: 'おはようございます :ohayo: プリン食べたい :purin: :fake:' }] },
+				}],
+			};
+		},
+	});
+	assert.equal(analyzeCalls, 0);
+	assert.match(capturedSystem, /:purin:\(ぷりん\)/);
+	assert.match(capturedSystem, /:ohayo:\(おはよう,あさ\)/);
+	assert.doesNotMatch(capturedSystem, /:ignored_one:/);
+	assert.equal(text, 'おはようございます :ohayo: プリン食べたい :purin:');
+
+	// 30件超のときは Sudachi でヒントの読みを抽出し関連絵文字を優先する
+	const largeCatalog = buildCustomEmojiCatalog([
+		{ name: 'purin', category: '食べ物', aliases: ['ぷりん'], isSensitive: false },
+		...Array.from({ length: 40 }, (_, i) => ({
+			name: `other_${i}`,
+			category: 'その他',
+			aliases: [`そのた${i}`],
+			isSensitive: false,
+		})),
+	]);
+	let largeAnalyzeCalls = 0;
+	let largeCapturedSystem = '';
+	await generateGeminiNote({
+		apiKey: 'SECRET-KEY-123',
+		keywords: ['プリン'],
+		now: new Date('2026-12-13T00:00:00Z'),
+		customEmojiCatalog: largeCatalog,
+		random: () => 0.5,
+		analyzeTokens: async () => {
+			largeAnalyzeCalls++;
+			return [[['プリン', '名詞', '普通名詞', '*', '*', '*', '*', 'プリン', 'プリン']]];
+		},
+		postJson: async (_url, _key, payload) => {
+			largeCapturedSystem = payload.systemInstruction.parts[0].text;
+			return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'テスト :purin:' }] } }] };
+		},
+	});
+	assert.equal(largeAnalyzeCalls, 1);
+	assert.match(largeCapturedSystem, /:purin:\(ぷりん\)/);
 });
 
 test('generateGeminiNote は最新モデルで生成し、失敗時は API キーを漏らさず null を返す', async () => {
