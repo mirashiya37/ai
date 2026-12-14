@@ -3,6 +3,15 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2.0.1-mk6.13.0
+
+機能追加
+
+- `aichat`(Gemini) と Gemini 独り言(`noting`)でサーバーのカスタム絵文字を扱える設定 `geminiCustomEmojiEnabled`(既定 `false`)と、出力候補のカテゴリ絞り込み設定 `geminiCustomEmojiCategories` / `geminiCustomEmojiIgnoredCategories` を `config.json` に追加した([config.md](config.md)、[features.md](features.md))。
+  - Misskey の `emojis` API からサーバーの絵文字一覧(ショートコード・カテゴリ・エイリアス・センシティブ判定)を 30 分キャッシュで取得し、`aichat` の入力に含まれるカスタム絵文字の意味(エイリアス)をプロンプトに補足する。
+  - 出力候補は `isSensitive: true` と除外カテゴリを除いた絵文字から、上限件数(`aichat` 50件・`noting` 30件)を超える場合のみ Sudachi で抽出した読み(ひらがな)や時間帯に関連する絵文字を優先しつつランダム補完して渡す。
+  - 生成結果に含まれる存在しない絵文字コードやセンシティブ絵文字は自動で除去し、`noting` では正当なカスタム絵文字以外の MFM・メンション等を従来通り `neutralizeMfm()` で無害化する。
+
 ## 2.0.1-mk6.12.0
 
 機能追加
