@@ -5,11 +5,16 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import {
 	DEFAULT_GEMINI_NOTE_RATE,
+	KEYWORD_HINT_RATE,
 	MAX_NOTE_LENGTH,
 	MAX_RECENT_NOTES,
+	MAX_RECENT_NOTES_PER_PERIOD,
 	MAX_RECENT_TOPICS,
+	NOTING_COMMON_TOPICS,
 	NOTING_TOPICS,
+	NOTING_TOPICS_BY_PERIOD,
 	appendRecentHistory,
+	mergeRecentNotesForPrompt,
 	pickNotingTopic,
 	normalizeGeminiNoteRate,
 	pickHintKeywords,
@@ -42,14 +47,14 @@ test('pickHintKeywords は重複なく最大 count 件を選び、語句が多�
 	assert.equal(picked.length, 3);
 	assert.equal(new Set(picked).size, 3);
 
-	// 25語(古い順): 末尾20語(k5〜k24)から2語、全体残りから1語が選ばれる
+	// 25語(古い順): 末尾20語(k5〜k24)から優先的に1語以上選ばれる
 	const many = Array.from({ length: 25 }, (_, i) => `k${i}`);
 	const recentSet = new Set(many.slice(-20));
-	const pickedMany = pickHintKeywords(many, 3, () => 0);
-	assert.equal(pickedMany.length, 3);
-	assert.equal(new Set(pickedMany).size, 3);
+	const pickedMany = pickHintKeywords(many, 2, () => 0);
+	assert.equal(pickedMany.length, 2);
+	assert.equal(new Set(pickedMany).size, 2);
 	const recentCount = pickedMany.filter(k => recentSet.has(k)).length;
-	assert.ok(recentCount >= 2, `末尾20語から2語以上選ばれるはず: ${pickedMany.join(',')}`);
+	assert.ok(recentCount >= 1, `末尾20語から1語以上選ばれるはず: ${pickedMany.join(',')}`);
 });
 
 test('appendRecentHistory は空文字を無視し最新 limit 件だけを保持する', () => {
@@ -58,21 +63,43 @@ test('appendRecentHistory は空文字を無視し最新 limit 件だけを保�
 	assert.deepEqual(appendRecentHistory(['a', 'b'], 'c', 0), []);
 });
 
-test('pickNotingTopic は直近トピックとヒント無し時の keyword トピックを避ける', () => {
-	// ヒント無しのときは useHintKeyword なトピックを選ばない
-	for (let i = 0; i < 10; i++) {
-		const t = pickNotingTopic({ hasHints: false, random: () => i / 10 });
-		assert.notEqual(t.useHintKeyword, true);
+test('mergeRecentNotesForPrompt は同時間帯と全体の過去独り言を重複なく統合する', () => {
+	const merged = mergeRecentNotesForPrompt(
+		['最近の投稿1', '最近の投稿2\n<tag>'],
+		['昨日の朝の投稿', '最近の投稿1', '一昨日の朝の投稿', '   '],
+	);
+	assert.deepEqual(merged, [
+		'昨日の朝の投稿',
+		'一昨日の朝の投稿',
+		'最近の投稿1',
+		'最近の投稿2 ＜tag＞',
+	]);
+});
+
+test('pickNotingTopic は時間帯ごとの候補と共通候補から直近トピックを避けて選ぶ', () => {
+	assert.equal(MAX_RECENT_TOPICS, 2);
+	const commonIds = new Set(NOTING_COMMON_TOPICS.map(t => t.id));
+
+	// 各時間帯のトピック(＋共通トピック)が選ばれる
+	for (const period of ['朝', '昼', '夕方', '夜', '深夜']) {
+		const poolIds = new Set([...NOTING_TOPICS_BY_PERIOD[period].map(t => t.id), ...commonIds]);
+		const tFirst = pickNotingTopic({ period, random: () => 0 });
+		assert.ok(poolIds.has(tFirst.id), `${period} のトピックが選ばれるはず: ${tFirst.id}`);
+		// random が末尾付近なら時間帯非依存の共通トピックも選ばれる
+		const tLast = pickNotingTopic({ period, random: () => 0.99 });
+		assert.ok(commonIds.has(tLast.id), `共通トピックも選ばれるはず: ${tLast.id}`);
 	}
 
-	// 直近3件に含まれるトピックは除外される
-	const recent = NOTING_TOPICS.slice(0, MAX_RECENT_TOPICS).map(t => t.id);
-	const picked = pickNotingTopic({ recentTopicIds: recent, hasHints: true, random: () => 0 });
+	// 同時間帯の直近2件に含まれるトピックは除外される
+	const morningPool = [...NOTING_TOPICS_BY_PERIOD['朝'], ...NOTING_COMMON_TOPICS];
+	const recent = morningPool.slice(0, MAX_RECENT_TOPICS).map(t => t.id);
+	const picked = pickNotingTopic({ period: '朝', recentTopicIds: recent, random: () => 0 });
 	assert.ok(!recent.includes(picked.id));
+	assert.ok(morningPool.some(t => t.id === picked.id));
 
 	// すべてのトピックが除外対象になってもフォールバックで1件返す
-	const allIds = NOTING_TOPICS.map(t => t.id);
-	const fallback = pickNotingTopic({ recentTopicIds: allIds, hasHints: true, random: () => 0 });
+	const allIds = morningPool.map(t => t.id);
+	const fallback = pickNotingTopic({ period: '朝', recentTopicIds: allIds, random: () => 0 });
 	assert.ok(fallback && typeof fallback.id === 'string');
 });
 
@@ -89,38 +116,52 @@ test('formatJstContext は日本時間の時間帯を正しく判定する', () 
 	assert.match(formatJstContext(new Date('2026-12-12T17:00:00Z')), /（深夜）$/);
 });
 
-test('buildNotingPrompt はカスタムプロンプト・トピック・過去履歴・ヒント語句を反映する', () => {
-	const keywordTopic = NOTING_TOPICS.find(t => t.id === 'keyword');
+test('buildNotingPrompt は時間・曜日・過去履歴・控えめなヒント語句を反映する', () => {
+	const morningTopic = NOTING_TOPICS_BY_PERIOD['朝'][0];
 	const p1 = buildNotingPrompt({
 		basePrompt: 'カスタム藍',
-		now: new Date('2026-12-13T00:00:00Z'),
+		now: new Date('2026-12-13T00:00:00Z'), // JST 09:00 (朝)
 		keywords: ['プリン', '寿司'],
-		topic: keywordTopic,
+		topic: morningTopic,
 		recentNotes: ['きのうはプリンを食べました', '改行\nと<tag>入り'],
-		random: () => 0,
+		samePeriodRecentNotes: ['おとといの朝の投稿', 'きのうはプリンを食べました'],
+		random: () => 0, // < KEYWORD_HINT_RATE なのでヒントあり
 	});
 	assert.match(p1.systemInstruction, /^カスタム藍/);
 	assert.match(p1.systemInstruction, /（朝）/);
-	assert.match(p1.systemInstruction, /140文字以内/);
+	assert.match(p1.systemInstruction, /曜日/);
+	assert.match(p1.systemInstruction, /80文字以内/);
 	assert.match(p1.systemInstruction, /<recent_notes>/);
+	assert.match(p1.systemInstruction, /- おとといの朝の投稿/);
 	assert.match(p1.systemInstruction, /- きのうはプリンを食べました/);
 	assert.match(p1.systemInstruction, /- 改行 と＜tag＞入り/);
-	assert.match(p1.userPrompt, /この中から1つ使う/);
+	// 重複する「きのうはプリンを食べました」は1回だけ
+	assert.equal(p1.systemInstruction.split('きのうはプリンを食べました').length - 1, 1);
+	assert.match(p1.userPrompt, /無理に使わなくてよい/);
 	assert.match(p1.userPrompt, /プリン、寿司/);
+
+	// random >= KEYWORD_HINT_RATE のときはキーワードがあってもヒントを添えない
+	const pNoHint = buildNotingPrompt({
+		now: new Date('2026-12-13T00:00:00Z'),
+		keywords: ['プリン', '寿司'],
+		random: () => KEYWORD_HINT_RATE,
+	});
+	assert.doesNotMatch(pNoHint.userPrompt, /最近タイムラインで見かけた言葉/);
 
 	const p2 = buildNotingPrompt({ now: new Date('2026-12-13T00:00:00Z'), keywords: [] });
 	assert.match(p2.systemInstruction, /藍/);
 	assert.doesNotMatch(p2.systemInstruction, /<recent_notes>/);
-	assert.doesNotMatch(p2.userPrompt, /ヒント/);
+	assert.doesNotMatch(p2.userPrompt, /最近タイムラインで見かけた言葉/);
 });
 
-test('sanitizeGeminiNote は MFM・メンションを無害化し、140字超の制限と空出力を判定する', () => {
+test('sanitizeGeminiNote は MFM・メンションを無害化し、100字超の制限と空出力を判定する', () => {
+	assert.equal(MAX_NOTE_LENGTH, 100);
 	assert.equal(sanitizeGeminiNote('今日もいい天気ですね！\nお散歩したいな〜'), '今日もいい天気ですね！ お散歩したいな〜');
 	const safe = sanitizeGeminiNote('@everyone #test $[tada やったー]');
 	assert.ok(safe != null);
 	assert.doesNotMatch(safe, /[@#$[\]]/);
 	assert.equal(sanitizeGeminiNote('   '), null);
-	assert.equal(sanitizeGeminiNote('あ'.repeat(140)), 'あ'.repeat(140));
+	assert.equal(sanitizeGeminiNote('あ'.repeat(80)), 'あ'.repeat(80));
 	assert.equal(sanitizeGeminiNote('あ'.repeat(MAX_NOTE_LENGTH)), 'あ'.repeat(MAX_NOTE_LENGTH));
 	assert.equal(sanitizeGeminiNote('あ'.repeat(MAX_NOTE_LENGTH + 1)), null);
 });
@@ -142,9 +183,9 @@ test('sanitizeGeminiNote はカスタム絵文字カタログがあるとき実�
 	assert.doesNotMatch(res, /[@#$[\]]/);
 	assert.doesNotMatch(res, /https?:\/\//);
 
-	// 本文140文字 + 長いカスタム絵文字2個(生文字列は200文字超)でも本文が上限以内なので許可される
-	const body140 = 'あ'.repeat(140);
-	const withLongEmojis = `${body140} :very_long_custom_emoji_name_for_test: :very_long_custom_emoji_name_for_test:`;
+	// 本文80文字 + 長いカスタム絵文字2個(生文字列は100文字超)でも本文が上限以内なので許可される
+	const body80 = 'あ'.repeat(80);
+	const withLongEmojis = `${body80} :very_long_custom_emoji_name_for_test: :very_long_custom_emoji_name_for_test:`;
 	assert.ok(withLongEmojis.length > MAX_NOTE_LENGTH);
 	assert.equal(sanitizeGeminiNote(withLongEmojis, catalog), withLongEmojis);
 
@@ -194,7 +235,7 @@ test('generateGeminiNote はカスタム絵文字カタログ指定時に候補�
 	assert.doesNotMatch(capturedSystem, /:ignored_one:/);
 	assert.equal(text, 'おはようございます :ohayo: プリン食べたい :purin:');
 
-	// 30件超のときは Sudachi でヒントの読みを抽出し関連絵文字を優先する
+	// 30件超かつヒント語句が採用されたときは Sudachi でヒントの読みを抽出し関連絵文字を優先する
 	const largeCatalog = buildCustomEmojiCatalog([
 		{ name: 'purin', category: '食べ物', aliases: ['ぷりん'], isSensitive: false },
 		...Array.from({ length: 40 }, (_, i) => ({
@@ -211,7 +252,7 @@ test('generateGeminiNote はカスタム絵文字カタログ指定時に候補�
 		keywords: ['プリン'],
 		now: new Date('2026-12-13T00:00:00Z'),
 		customEmojiCatalog: largeCatalog,
-		random: () => 0.5,
+		random: () => 0, // < KEYWORD_HINT_RATE でヒント語句あり
 		analyzeTokens: async () => {
 			largeAnalyzeCalls++;
 			return [[['プリン', '名詞', '普通名詞', '*', '*', '*', '*', 'プリン', 'プリン']]];
@@ -234,12 +275,12 @@ test('generateGeminiNote はカスタム絵文字カタログ指定時に候補�
 			isSensitive: false,
 		})),
 	]);
-	const foodTopic = NOTING_TOPICS.find(t => t.id === 'food');
+	const dinnerTopic = NOTING_TOPICS.find(t => t.id === 'evening_dinner');
 	let topicCapturedSystem = '';
 	await generateGeminiNote({
 		apiKey: 'SECRET-KEY-123',
 		keywords: [],
-		topic: foodTopic,
+		topic: dinnerTopic,
 		now: new Date('2026-12-13T12:00:00Z'), // 夜(periodTerms に ごはん は含まれない)
 		customEmojiCatalog: topicCatalog,
 		random: () => 0.5,
@@ -251,13 +292,16 @@ test('generateGeminiNote はカスタム絵文字カタログ指定時に候補�
 	assert.match(topicCapturedSystem, /:gohan_bowl:\(ごはん\)/);
 });
 
-test('generateGeminiNote は recentNotes と recentTopicIds をプロンプトに反映する', async () => {
-	const recentTopics = NOTING_TOPICS.slice(0, MAX_RECENT_TOPICS).map(t => t.id);
+test('generateGeminiNote は recentNotes・samePeriodRecentNotes・recentTopicIds をプロンプトに反映する', async () => {
+	const morningTopics = NOTING_TOPICS_BY_PERIOD['朝'];
+	const recentTopics = morningTopics.slice(0, MAX_RECENT_TOPICS).map(t => t.id);
 	let capturedPayload = null;
 	const text = await generateGeminiNote({
 		apiKey: 'SECRET-KEY-123',
 		keywords: ['プリン'],
+		now: new Date('2026-12-13T00:00:00Z'), // JST 09:00 (朝)
 		recentNotes: ['前回の独り言です'],
+		samePeriodRecentNotes: ['昨日の朝の独り言です'],
 		recentTopicIds: recentTopics,
 		random: () => 0,
 		postJson: async (_url, _key, payload) => {
@@ -269,8 +313,9 @@ test('generateGeminiNote は recentNotes と recentTopicIds をプロンプト�
 	const systemText = capturedPayload.systemInstruction.parts[0].text;
 	const userText = capturedPayload.contents[0].parts[0].text;
 	assert.match(systemText, /<recent_notes>/);
+	assert.match(systemText, /- 昨日の朝の独り言です/);
 	assert.match(systemText, /- 前回の独り言です/);
-	const expectedTopic = NOTING_TOPICS[MAX_RECENT_TOPICS];
+	const expectedTopic = morningTopics[MAX_RECENT_TOPICS];
 	assert.ok(userText.startsWith(expectedTopic.instruction));
 });
 
@@ -419,36 +464,52 @@ test('Noting モジュールは設定に応じて Gemini 独り言とテンプ�
 		assert.equal(geminiCalls, 0);
 		assert.equal(posts.length, 2);
 
-		// 有効かつ成功時は Gemini の本文を投稿し、履歴とトピックを記録する
+		// 有効かつ成功時は Gemini の本文を投稿し、全体履歴と時間帯別履歴・トピックを記録する
+		const morningDate = new Date('2026-12-13T00:00:00Z'); // JST 09:00 (朝)
+		const nightDate = new Date('2026-12-13T12:00:00Z'); // JST 21:00 (夜)
 		config.geminiProApiKey = 'DUMMY-KEY';
-		await mod.postGeminiNote();
+		await mod.postGeminiNote(morningDate);
 		assert.equal(geminiCalls, 1);
 		assert.equal(posts.length, 3);
 		assert.equal(posts[2], 'Geminiの独り言ですよ〜');
 		assert.deepEqual(mod.getData().recentGeminiNotes, ['Geminiの独り言ですよ〜']);
-		assert.equal(mod.getData().recentNotingTopics.length, 1);
+		assert.deepEqual(mod.getData().recentGeminiNotesByPeriod['朝'], ['Geminiの独り言ですよ〜']);
+		assert.equal(mod.getData().recentNotingTopicsByPeriod['朝'].length, 1);
+
+		// 別の時間帯に投稿すると別バケットに記録される
+		nextGeminiResult = '夜の独り言ですよ〜';
+		await mod.postGeminiNote(nightDate);
+		assert.deepEqual(mod.getData().recentGeminiNotesByPeriod['夜'], ['夜の独り言ですよ〜']);
+		assert.deepEqual(mod.getData().recentGeminiNotesByPeriod['朝'], ['Geminiの独り言ですよ〜']);
 
 		// 生成が null のときはテンプレートへフォールバックして1回だけ投稿し、Gemini 履歴は増やさない
+		const beforeNullNotes = [...mod.getData().recentGeminiNotes];
 		nextGeminiResult = null;
-		await mod.postGeminiNote();
-		assert.equal(geminiCalls, 2);
-		assert.equal(posts.length, 4);
-		assert.notEqual(posts[3], 'Geminiの独り言ですよ〜');
-		assert.ok(typeof posts[3] === 'string' && posts[3].length > 0);
-		assert.deepEqual(mod.getData().recentGeminiNotes, ['Geminiの独り言ですよ〜']);
+		await mod.postGeminiNote(morningDate);
+		assert.equal(geminiCalls, 3);
+		assert.equal(posts.length, 5);
+		assert.notEqual(posts[4], 'Geminiの独り言ですよ〜');
+		assert.ok(typeof posts[4] === 'string' && posts[4].length > 0);
+		assert.deepEqual(mod.getData().recentGeminiNotes, beforeNullNotes);
 
-		// 履歴は MAX_RECENT_NOTES / MAX_RECENT_TOPICS 件で上限管理される
+		// 履歴は MAX_RECENT_NOTES / MAX_RECENT_NOTES_PER_PERIOD / MAX_RECENT_TOPICS 件で上限管理される
 		for (let i = 0; i < MAX_RECENT_NOTES + 3; i++) {
 			nextGeminiResult = `独り言_${i}`;
-			await mod.postGeminiNote();
+			await mod.postGeminiNote(morningDate);
 		}
 		assert.equal(mod.getData().recentGeminiNotes.length, MAX_RECENT_NOTES);
 		assert.equal(mod.getData().recentGeminiNotes.at(-1), `独り言_${MAX_RECENT_NOTES + 2}`);
-		assert.equal(mod.getData().recentNotingTopics.length, MAX_RECENT_TOPICS);
+		assert.equal(mod.getData().recentGeminiNotesByPeriod['朝'].length, MAX_RECENT_NOTES_PER_PERIOD);
+		assert.equal(mod.getData().recentGeminiNotesByPeriod['朝'].at(-1), `独り言_${MAX_RECENT_NOTES + 2}`);
+		assert.equal(mod.getData().recentNotingTopicsByPeriod['朝'].length, MAX_RECENT_TOPICS);
 
-		// postGeminiNote が直近トピックを避けた topic と keywords を fetchGeminiNote へ渡し、前回履歴が参照できること
+		// postGeminiNote が時間帯に合うトピック(または共通トピック)と keywords を fetchGeminiNote へ渡し、前回履歴が参照できること
 		const lastCall = fetchedArgs.at(-1);
-		assert.ok(lastCall.topic && typeof lastCall.topic.id === 'string');
+		const allowedMorningIds = new Set([
+			...NOTING_TOPICS_BY_PERIOD['朝'].map(t => t.id),
+			...NOTING_COMMON_TOPICS.map(t => t.id),
+		]);
+		assert.ok(lastCall.topic && allowedMorningIds.has(lastCall.topic.id));
 		assert.ok(Array.isArray(lastCall.keywords));
 		assert.equal(lastCall.recentNotes.at(-1), `独り言_${MAX_RECENT_NOTES + 1}`);
 
@@ -458,7 +519,7 @@ test('Noting モジュールは設定に応じて Gemini 独り言とテンプ�
 		const origPost = ai.post;
 		ai.post = async () => { throw new Error('network error'); };
 		nextGeminiResult = '失敗した独り言';
-		await mod.postGeminiNote();
+		await mod.postGeminiNote(morningDate);
 		ai.post = origPost;
 		assert.equal(mod.getData().recentGeminiNotes.length, beforeFailCount);
 		assert.equal(mod.getData().recentGeminiNotes.at(-1), beforeFailLast);

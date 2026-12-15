@@ -14,75 +14,198 @@ import {
 } from '@/utils/custom-emojis.js';
 
 export const DEFAULT_GEMINI_NOTE_RATE = 0.3;
-/** カスタム絵文字を除いた本文の許容上限文字数(コードポイント数。プロンプト上は140文字以内を目安とし、少し余裕を持たせる) */
-export const MAX_NOTE_LENGTH = 160;
+/** カスタム絵文字を除いた本文の許容上限文字数(コードポイント数。プロンプト上は80文字以内を目安とし、少し余裕を持たせる) */
+export const MAX_NOTE_LENGTH = 100;
 /** カスタム絵文字コードを含めた生文字列の安全上限(UTF-16 コード単位) */
 const MAX_RAW_NOTE_LENGTH = 500;
 const MAX_OUTPUT_TOKENS = 1024;
 const REQUEST_TIMEOUT_MS = 15000;
-const MAX_HINT_KEYWORDS = 3;
+/** プロンプトに学習済み語句のヒントを添える確率(控えめにして時間・曜日の脈絡を優先する) */
+export const KEYWORD_HINT_RATE = 0.25;
+const MAX_HINT_KEYWORDS = 2;
 /** 最近覚えた語句として優先的に選ぶ末尾件数(getLearnedKeywords は古い順) */
 const RECENT_KEYWORD_WINDOW = 20;
 /** ヒント語句のうち、最近覚えた語句プールから優先して選ぶ件数 */
-const RECENT_HINT_COUNT = 2;
-/** 過去独り言の記憶件数(重複回避用) */
+const RECENT_HINT_COUNT = 1;
+/** 過去独り言の記憶件数(全体・重複回避用) */
 export const MAX_RECENT_NOTES = 15;
-/** 直近トピックの記憶件数(連続回避用) */
-export const MAX_RECENT_TOPICS = 3;
+/** 同じ時間帯の過去独り言の記憶件数(日跨ぎの同時間帯重複回避用) */
+export const MAX_RECENT_NOTES_PER_PERIOD = 8;
+/** 直近トピックの記憶件数(同時間帯での連続回避用) */
+export const MAX_RECENT_TOPICS = 2;
 const NOTING_MAX_EMOJIS = 30;
 const NOTING_MAX_MATCHED_EMOJIS = 15;
+
+export type JstPeriod = '朝' | '昼' | '夕方' | '夜' | '深夜';
 
 export type NotingTopic = {
 	id: string;
 	instruction: string;
-	useHintKeyword?: boolean;
 	emojiTerms?: string[];
 };
 
-export const NOTING_TOPICS: readonly NotingTopic[] = [
+export const NOTING_TOPICS_BY_PERIOD: Readonly<Record<JstPeriod, readonly NotingTopic[]>> = {
+	'朝': [
+		{
+			id: 'morning_air',
+			instruction: '朝の空気感や光の感じ、目覚めたばかりのちょっとした気持ちをつぶやいてください。',
+			emojiTerms: ['あさ', 'おはよう', 'そら', 'てんき'],
+		},
+		{
+			id: 'morning_drink',
+			instruction: '朝ごはんや朝の飲み物（コーヒーやお茶など）に関する、ほっとするつぶやきをしてください。',
+			emojiTerms: ['あさごはん', 'こーひー', 'おちゃ', 'のみもの'],
+		},
+		{
+			id: 'morning_start',
+			instruction: '今日という一日や今の曜日に合わせた、ささやかな意気込みや朝の支度についてつぶやいてください。',
+			emojiTerms: ['あさ', 'がんばる', 'おはよう'],
+		},
+		{
+			id: 'morning_season',
+			instruction: '今の季節らしい朝の気配（気温や空気、日の出の雰囲気など）についてつぶやいてください。',
+			emojiTerms: ['きせつ', 'あさ', 'そら'],
+		},
+		{
+			id: 'morning_tl',
+			instruction: '朝のタイムラインを眺めながら、みんなの起き始めや朝の雰囲気についてやさしくつぶやいてください。',
+			emojiTerms: ['みんな', 'おはよう', 'あさ'],
+		},
+	],
+	'昼': [
+		{
+			id: 'noon_lunch',
+			instruction: 'お昼ごはんや、おなかが空いてきた気持ちなど、昼の食事にまつわる素朴なつぶやきをしてください。',
+			emojiTerms: ['おひる', 'ごはん', 'たべもの', 'おなか'],
+		},
+		{
+			id: 'noon_break',
+			instruction: '午後のひと休みや、ちょっと眠くなってくる時間帯ののんびりした気持ちをつぶやいてください。',
+			emojiTerms: ['ねむい', 'きゅうけい', 'おやつ', 'のみもの'],
+		},
+		{
+			id: 'noon_sky',
+			instruction: 'お昼どきの空の様子や、今の季節・曜日らしい昼間の空気感をつぶやいてください。',
+			emojiTerms: ['ひる', 'そら', 'てんき', 'きせつ'],
+		},
+		{
+			id: 'noon_tl',
+			instruction: '昼間のタイムラインの様子や、みんなのお昼休みの雰囲気を眺めてふと思ったことをつぶやいてください。',
+			emojiTerms: ['みんな', 'おひる', 'わいわい'],
+		},
+		{
+			id: 'noon_day',
+			instruction: '今日の半分くらいが過ぎてきた感覚や、今の曜日の昼間ならではの気分をつぶやいてください。',
+			emojiTerms: ['ひる', 'がんばる', 'たのしい'],
+		},
+	],
+	'夕方': [
+		{
+			id: 'evening_sky',
+			instruction: '日が傾いてきた夕方の空気や夕焼け、今の季節らしい日の暮れ方についてつぶやいてください。',
+			emojiTerms: ['ゆうがた', 'そら', 'きせつ'],
+		},
+		{
+			id: 'evening_otsukare',
+			instruction: '一日のひと区切りがつく夕方らしく、みんなへのさりげない労いやほっとするひと言をつぶやいてください。',
+			emojiTerms: ['おつかれ', 'ゆうがた', 'ほっと'],
+		},
+		{
+			id: 'evening_dinner',
+			instruction: '今夜の晩ごはんや、夕方に小腹が空いてきた気持ちについて素朴につぶやいてください。',
+			emojiTerms: ['ごはん', 'たべもの', 'おなか'],
+		},
+		{
+			id: 'evening_day',
+			instruction: '今の曜日の夕方らしい気分（週の疲れ、週末が近いわくわく感、休日の終わりなど）を自然につぶやいてください。',
+			emojiTerms: ['ゆうがた', 'おつかれ', 'たのしみ'],
+		},
+		{
+			id: 'evening_tl',
+			instruction: '夕方のタイムラインが少しずつ賑わってきたり落ち着いたりする雰囲気を眺めてつぶやいてください。',
+			emojiTerms: ['みんな', 'ゆうがた', 'わいわい'],
+		},
+	],
+	'夜': [
+		{
+			id: 'night_relax',
+			instruction: '夜のリラックスタイムや、温かい飲み物・おやつなどでほっと一息つく様子をつぶやいてください。',
+			emojiTerms: ['よる', 'のみもの', 'ほっと', 'やすむ'],
+		},
+		{
+			id: 'night_reflect',
+			instruction: '今日一日を振り返って、ちょっとした感想やみんなへの優しい労いをつぶやいてください。',
+			emojiTerms: ['よる', 'おつかれ', 'やすむ'],
+		},
+		{
+			id: 'night_day',
+			instruction: '今の曜日の夜ならではの気分（明日に向けた気持ち、金曜夜の開放感、週末のゆったり感など）をつぶやいてください。',
+			emojiTerms: ['よる', 'たのしみ', 'やすむ'],
+		},
+		{
+			id: 'night_season',
+			instruction: '今の季節の夜の空気や静けさ、ちょっとした情景のイメージをつぶやいてください。',
+			emojiTerms: ['よる', 'きせつ', 'そら'],
+		},
+		{
+			id: 'night_tl',
+			instruction: '夜のタイムラインでみんなが思い思いに過ごしている様子を眺めて、うれしくなったことなどをつぶやいてください。',
+			emojiTerms: ['みんな', 'よる', 'たのしい'],
+		},
+	],
+	'深夜': [
+		{
+			id: 'midnight_quiet',
+			instruction: '深夜の静かなタイムラインや、夜のふけた空気感について穏やかにつぶやいてください。',
+			emojiTerms: ['しんや', 'よる', 'みんな'],
+		},
+		{
+			id: 'midnight_sleepy',
+			instruction: '夜更かししているみんなへのさりげない気遣いや、少しずつ眠くなってきた様子をつぶやいてください。',
+			emojiTerms: ['しんや', 'よふかし', 'ねむい', 'おやすみ'],
+		},
+		{
+			id: 'midnight_snack',
+			instruction: '深夜にふとおなかが空いたり、温かい飲み物がほしくなったりする気持ちをつぶやいてください。',
+			emojiTerms: ['しんや', 'のみもの', 'たべもの', 'おなか'],
+		},
+		{
+			id: 'midnight_thought',
+			instruction: '静かな深夜だからこそふと浮かんだ、穏やかでささやかな考え事をつぶやいてください。',
+			emojiTerms: ['しんや', 'ふしぎ', 'ほっと'],
+		},
+		{
+			id: 'midnight_day',
+			instruction: '日付が変わった深夜ならではの感覚や、これからの曜日（平日や休日など）を少し意識したつぶやきをしてください。',
+			emojiTerms: ['しんや', 'よふかし', 'おやすみ'],
+		},
+	],
+};
+
+/** 時間帯に依存せず少し混ぜる共通の切り口 */
+export const NOTING_COMMON_TOPICS: readonly NotingTopic[] = [
 	{
-		id: 'keyword',
-		instruction: '最近見かけた言葉のヒントから1つ選び、それについての素朴な感想や連想をつぶやいてください。',
-		useHintKeyword: true,
-	},
-	{
-		id: 'daily',
-		instruction: 'ちょっとした日常の出来事や、少し抜けた・ポンコツな気づきをつぶやいてください。',
-		emojiTerms: ['にちじょう', 'ぽんこつ', 'わらう'],
-	},
-	{
-		id: 'food',
-		instruction: '食べてみたいもの、飲み物、おやつなど、食べ物や飲み物に関する素朴なつぶやきをしてください。',
-		emojiTerms: ['ごはん', 'たべもの', 'おやつ', 'のみもの'],
-	},
-	{
-		id: 'season',
-		instruction: '今の時期らしい季節感や空気、ちょっとした風景のイメージを話してください（単なる挨拶だけにはしないでください）。',
-		emojiTerms: ['きせつ', 'てんき', 'そら'],
-	},
-	{
-		id: 'timeline',
-		instruction: 'タイムラインやみんなの雰囲気を眺めていてふと思ったことをつぶやいてください。',
-		emojiTerms: ['みんな', 'たのしい', 'わいわい'],
-	},
-	{
-		id: 'wonder',
-		instruction: '日常の中でふと浮かんだ素朴な疑問や、ちょっとした思いつきをつぶやいてください。',
+		id: 'common_wonder',
+		instruction: 'ふと浮かんだ素朴な疑問やちょっとした思いつきを、今の時間帯の空気にも自然になじむ形でつぶやいてください。',
 		emojiTerms: ['はてな', 'ふしぎ', 'ひらめき'],
 	},
 	{
-		id: 'hobby',
-		instruction: '最近気になっていることや、いつかやってみたい小さなことをつぶやいてください。',
+		id: 'common_hobby',
+		instruction: '最近気になっていることやいつかやってみたい小さなことを、今の時間帯や曜日の雰囲気にもなじむ形でつぶやいてください。',
 		emojiTerms: ['たのしみ', 'わくわく', 'しゅみ'],
-	},
-	{
-		id: 'care',
-		instruction: 'みんながほっとできるような、さりげないひと言をつぶやいてください（定番の時間帯挨拶だけにはしないでください）。',
-		emojiTerms: ['おつかれ', 'やすむ', 'ほっと'],
 	},
 ];
 
-const PERIOD_EMOJI_TERMS: Record<string, string[]> = {
+export const NOTING_TOPICS: readonly NotingTopic[] = [
+	...NOTING_TOPICS_BY_PERIOD['朝'],
+	...NOTING_TOPICS_BY_PERIOD['昼'],
+	...NOTING_TOPICS_BY_PERIOD['夕方'],
+	...NOTING_TOPICS_BY_PERIOD['夜'],
+	...NOTING_TOPICS_BY_PERIOD['深夜'],
+	...NOTING_COMMON_TOPICS,
+];
+
+const PERIOD_EMOJI_TERMS: Record<JstPeriod, string[]> = {
 	'朝': ['あさ', 'おはよう'],
 	'昼': ['ひる', 'おひる', 'ごはん'],
 	'夕方': ['ゆうがた', 'おつかれ'],
@@ -104,18 +227,17 @@ export function appendRecentHistory(history: readonly string[], item: string, li
 }
 
 /**
- * 直近で使ったトピックを避けつつ、今回の独り言の切り口を1つ選ぶ。
- * ヒント語句が無いときは useHintKeyword のトピックを除外する。
+ * 時間帯に合うトピック(＋時間帯非依存の共通トピック)の中から、直近で使ったものを避けて今回の独り言の切り口を1つ選ぶ。
  */
 export function pickNotingTopic(opts: {
+	period?: JstPeriod;
+	now?: Date;
 	recentTopicIds?: readonly string[];
-	hasHints?: boolean;
 	random?: () => number;
 } = {}): NotingTopic {
 	const random = opts.random ?? Math.random;
-	const basePool = opts.hasHints === false
-		? NOTING_TOPICS.filter(t => !t.useHintKeyword)
-		: [...NOTING_TOPICS];
+	const period = opts.period ?? getJstPeriod(opts.now ?? new Date());
+	const basePool = [...NOTING_TOPICS_BY_PERIOD[period], ...NOTING_COMMON_TOPICS];
 	const recentSet = new Set((opts.recentTopicIds ?? []).slice(-MAX_RECENT_TOPICS));
 	const filtered = basePool.filter(t => !recentSet.has(t.id));
 	const pool = filtered.length > 0 ? filtered : basePool;
@@ -171,7 +293,7 @@ export function pickHintKeywords(keywords: string[], count = MAX_HINT_KEYWORDS, 
 /**
  * 日本時間(Asia/Tokyo)の時間帯ラベルを返す。
  */
-export function getJstPeriod(now: Date): '朝' | '昼' | '夕方' | '夜' | '深夜' {
+export function getJstPeriod(now: Date): JstPeriod {
 	const hour = Number(now.toLocaleString('en-US', {
 		timeZone: 'Asia/Tokyo',
 		hour: '2-digit',
@@ -209,6 +331,38 @@ function sanitizeRecentNoteForPrompt(note: string): string {
 }
 
 /**
+ * 全体の直近独り言と、同じ時間帯の過去独り言をサニタイズし重複なくまとめる。
+ * 同じ時間帯の少し前の投稿を先頭に置き、全体の直近投稿を後ろに並べる。
+ */
+export function mergeRecentNotesForPrompt(
+	recentNotes?: readonly string[],
+	samePeriodRecentNotes?: readonly string[],
+): string[] {
+	const recent = (recentNotes ?? [])
+		.map(sanitizeRecentNoteForPrompt)
+		.filter(n => n.length > 0)
+		.slice(-MAX_RECENT_NOTES);
+	const recentSet = new Set(recent);
+	const samePeriodUnique: string[] = [];
+	const seenSamePeriod = new Set<string>();
+	for (const raw of (samePeriodRecentNotes ?? []).slice(-MAX_RECENT_NOTES_PER_PERIOD)) {
+		const sanitized = sanitizeRecentNoteForPrompt(raw);
+		if (sanitized.length === 0 || recentSet.has(sanitized) || seenSamePeriod.has(sanitized)) {
+			continue;
+		}
+		seenSamePeriod.add(sanitized);
+		samePeriodUnique.push(sanitized);
+	}
+	return [...samePeriodUnique, ...recent];
+}
+
+function pickOptionalHintKeywords(keywords: string[] | undefined, random: () => number = Math.random): string[] {
+	if (!keywords || keywords.length === 0) return [];
+	if (random() >= KEYWORD_HINT_RATE) return [];
+	return pickHintKeywords(keywords, MAX_HINT_KEYWORDS, random);
+}
+
+/**
  * Gemini 独り言用のシステム指示とユーザープロンプトを組み立てる。
  */
 export function buildNotingPrompt(opts: {
@@ -217,22 +371,24 @@ export function buildNotingPrompt(opts: {
 	keywords?: string[];
 	pickedHints?: string[];
 	recentNotes?: readonly string[];
+	samePeriodRecentNotes?: readonly string[];
 	topic?: NotingTopic;
 	customEmojis?: CustomEmojiEntry[];
 	random?: () => number;
 }): { systemInstruction: string; userPrompt: string } {
 	const base = opts.basePrompt?.trim() || DEFAULT_BASE_PROMPT;
 	const now = opts.now ?? new Date();
+	const period = getJstPeriod(now);
 	const jstContext = formatJstContext(now);
 	const hasCustomEmojis = (opts.customEmojis?.length ?? 0) > 0;
 
 	let systemInstruction =
 		`${base}\n` +
-		`現在日時は ${jstContext} です。日時は参考情報であり、毎回時間帯の挨拶や時刻に触れる必要はありません。\n` +
+		`現在日時は ${jstContext} です。今の時間帯・曜日(平日か週末かなど)・季節感を自然なきっかけにしてつぶやいてください。ただし「おはようございます」「おやすみなさい」のような単なる挨拶だけで終わらせないでください。\n` +
 		'これからタイムラインに投稿する、誰にも宛てていない独り言を1つだけ書いてください。' +
 		(hasCustomEmojis
-			? '1〜3文、140文字以内(カスタム絵文字は文字数に含めない)の自然なプレーンテキストにし、メンション(@)、ハッシュタグ(#)、URL、Markdown、カスタム絵文字以外のMFM、箇条書き、前置きや説明は付けないでください。'
-			: '1〜3文、140文字以内の自然なプレーンテキストにし、メンション(@)、ハッシュタグ(#)、URL、Markdown、MFM、箇条書き、前置きや説明は付けないでください。');
+			? '1〜2文、80文字以内(カスタム絵文字は文字数に含めない)の自然なプレーンテキストにし、メンション(@)、ハッシュタグ(#)、URL、Markdown、カスタム絵文字以外のMFM、箇条書き、前置きや説明は付けないでください。'
+			: '1〜2文、80文字以内の自然なプレーンテキストにし、メンション(@)、ハッシュタグ(#)、URL、Markdown、MFM、箇条書き、前置きや説明は付けないでください。');
 
 	if (hasCustomEmojis) {
 		const emojiSection = formatCustomEmojiPromptSection(opts.customEmojis!, { maxPerReply: 2 });
@@ -241,30 +397,20 @@ export function buildNotingPrompt(opts: {
 		}
 	}
 
-	const recentNotes = (opts.recentNotes ?? [])
-		.map(sanitizeRecentNoteForPrompt)
-		.filter(n => n.length > 0)
-		.slice(-MAX_RECENT_NOTES);
-	if (recentNotes.length > 0) {
+	const mergedRecentNotes = mergeRecentNotesForPrompt(opts.recentNotes, opts.samePeriodRecentNotes);
+	if (mergedRecentNotes.length > 0) {
 		systemInstruction +=
-			'\n直近のあなたの独り言一覧(これらと同じ話題・似た内容・同じ書き出しや締め方は避けて、違う話題にしてください):\n' +
+			`\n直近および最近の${period}のあなたの独り言一覧(これらと同じ話題・似た内容・同じ書き出しや締め方は避けて、違う切り口にしてください):\n` +
 			'<recent_notes>\n' +
-			recentNotes.map(n => `- ${n}`).join('\n') +
+			mergedRecentNotes.map(n => `- ${n}`).join('\n') +
 			'\n</recent_notes>';
 	}
 
-	const hints = opts.pickedHints ?? pickHintKeywords(opts.keywords ?? [], MAX_HINT_KEYWORDS, opts.random);
-	const requestedTopic = opts.topic;
-	const topic = requestedTopic && !(requestedTopic.useHintKeyword && hints.length === 0)
-		? requestedTopic
-		: pickNotingTopic({ hasHints: hints.length > 0, random: opts.random });
+	const hints = opts.pickedHints ?? pickOptionalHintKeywords(opts.keywords, opts.random);
+	const topic = opts.topic ?? pickNotingTopic({ period, random: opts.random });
 	let userPrompt = topic.instruction;
 	if (hints.length > 0) {
-		if (topic.useHintKeyword) {
-			userPrompt += `\n最近見かけた言葉のヒント(この中から1つ使う): ${hints.join('、')}`;
-		} else {
-			userPrompt += `\n最近見かけた言葉のヒント(気が向いたら使ってもよい): ${hints.join('、')}`;
-		}
+		userPrompt += `\n最近タイムラインで見かけた言葉(今の時間帯や話題に自然になじむ場合だけ軽く触れてもよい。無理に使わなくてよい): ${hints.join('、')}`;
 	}
 
 	return { systemInstruction, userPrompt };
@@ -349,6 +495,7 @@ export async function generateGeminiNote(opts: {
 	basePrompt?: string;
 	keywords?: string[];
 	recentNotes?: readonly string[];
+	samePeriodRecentNotes?: readonly string[];
 	recentTopicIds?: readonly string[];
 	topic?: NotingTopic;
 	now?: Date;
@@ -367,10 +514,11 @@ export async function generateGeminiNote(opts: {
 	});
 	const url = buildGeminiApiUrl(model);
 	const now = opts.now ?? new Date();
-	const pickedHints = pickHintKeywords(opts.keywords ?? [], MAX_HINT_KEYWORDS, opts.random);
+	const period = getJstPeriod(now);
+	const pickedHints = pickOptionalHintKeywords(opts.keywords, opts.random);
 	const topic = opts.topic ?? pickNotingTopic({
+		period,
 		recentTopicIds: opts.recentTopicIds,
-		hasHints: pickedHints.length > 0,
 		random: opts.random,
 	});
 
@@ -392,7 +540,7 @@ export async function generateGeminiNote(opts: {
 				? (topic.emojiTerms ?? [])
 				: [];
 			const periodTerms = outputPool.length > NOTING_MAX_EMOJIS
-				? (PERIOD_EMOJI_TERMS[getJstPeriod(now)] ?? [])
+				? (PERIOD_EMOJI_TERMS[period] ?? [])
 				: [];
 			customEmojis = pickCustomEmojisForPrompt(outputPool, [...hintTerms, ...topicTerms, ...periodTerms], {
 				maxTotal: NOTING_MAX_EMOJIS,
@@ -407,6 +555,7 @@ export async function generateGeminiNote(opts: {
 		now,
 		pickedHints,
 		recentNotes: opts.recentNotes,
+		samePeriodRecentNotes: opts.samePeriodRecentNotes,
 		topic,
 		customEmojis,
 		random: opts.random,

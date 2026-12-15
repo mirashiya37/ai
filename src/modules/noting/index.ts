@@ -7,10 +7,13 @@ import { pickNote } from './pick-note.js';
 import {
 	appendRecentHistory,
 	generateGeminiNote,
+	getJstPeriod,
 	MAX_RECENT_NOTES,
+	MAX_RECENT_NOTES_PER_PERIOD,
 	MAX_RECENT_TOPICS,
 	normalizeGeminiNoteRate,
 	pickNotingTopic,
+	type JstPeriod,
 	type NotingTopic,
 } from './gemini-note.js';
 import { getCustomEmojiCatalog } from '@/utils/custom-emojis.js';
@@ -49,7 +52,7 @@ export default class extends Module {
 		this.postTemplate();
 	}
 
-	private getRecentList(key: 'recentGeminiNotes' | 'recentNotingTopics', limit: number): string[] {
+	private getRecentList(key: 'recentGeminiNotes', limit: number): string[] {
 		const data = this.getData();
 		const list = data?.[key];
 		if (!Array.isArray(list)) return [];
@@ -58,37 +61,75 @@ export default class extends Module {
 			.slice(-limit);
 	}
 
-	private recordGeminiNote(text: string, topicId: string) {
+	private getRecentListByPeriod(
+		key: 'recentGeminiNotesByPeriod' | 'recentNotingTopicsByPeriod',
+		period: JstPeriod,
+		limit: number,
+	): string[] {
+		const data = this.getData();
+		const map = data?.[key];
+		if (map == null || typeof map !== 'object' || Array.isArray(map)) return [];
+		const list = map[period];
+		if (!Array.isArray(list)) return [];
+		return list
+			.filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
+			.slice(-limit);
+	}
+
+	private recordGeminiNote(text: string, topicId: string, period: JstPeriod) {
 		const data = this.getData() ?? {};
 		const recentGeminiNotes = appendRecentHistory(
 			this.getRecentList('recentGeminiNotes', MAX_RECENT_NOTES),
 			text,
 			MAX_RECENT_NOTES,
 		);
-		const recentNotingTopics = appendRecentHistory(
-			this.getRecentList('recentNotingTopics', MAX_RECENT_TOPICS),
-			topicId,
-			MAX_RECENT_TOPICS,
-		);
+		const prevNotesByPeriod = data.recentGeminiNotesByPeriod != null
+			&& typeof data.recentGeminiNotesByPeriod === 'object'
+			&& !Array.isArray(data.recentGeminiNotesByPeriod)
+			? data.recentGeminiNotesByPeriod
+			: {};
+		const prevTopicsByPeriod = data.recentNotingTopicsByPeriod != null
+			&& typeof data.recentNotingTopicsByPeriod === 'object'
+			&& !Array.isArray(data.recentNotingTopicsByPeriod)
+			? data.recentNotingTopicsByPeriod
+			: {};
+		const recentGeminiNotesByPeriod = {
+			...prevNotesByPeriod,
+			[period]: appendRecentHistory(
+				this.getRecentListByPeriod('recentGeminiNotesByPeriod', period, MAX_RECENT_NOTES_PER_PERIOD),
+				text,
+				MAX_RECENT_NOTES_PER_PERIOD,
+			),
+		};
+		const recentNotingTopicsByPeriod = {
+			...prevTopicsByPeriod,
+			[period]: appendRecentHistory(
+				this.getRecentListByPeriod('recentNotingTopicsByPeriod', period, MAX_RECENT_TOPICS),
+				topicId,
+				MAX_RECENT_TOPICS,
+			),
+		};
 		this.setData({
 			...data,
 			recentGeminiNotes,
-			recentNotingTopics,
+			recentGeminiNotesByPeriod,
+			recentNotingTopicsByPeriod,
 		});
 	}
 
 	@bindThis
-	private async postGeminiNote() {
+	private async postGeminiNote(now: Date = new Date()) {
+		const period = getJstPeriod(now);
 		const keywords = getLearnedKeywords(this.ai);
 		const topic = pickNotingTopic({
-			recentTopicIds: this.getRecentList('recentNotingTopics', MAX_RECENT_TOPICS),
-			hasHints: keywords.length > 0,
+			period,
+			recentTopicIds: this.getRecentListByPeriod('recentNotingTopicsByPeriod', period, MAX_RECENT_TOPICS),
 		});
-		const text = await this.fetchGeminiNote(topic, keywords);
+		const text = await this.fetchGeminiNote(topic, keywords, now);
 		if (text) {
 			try {
 				await this.ai.post({ text });
-				this.recordGeminiNote(text, topic.id);
+				this.recordGeminiNote(text, topic.id, period);
 			} catch (err: any) {
 				this.log(`Gemini noting post failed (${err instanceof Error ? err.message : 'unknown'})`);
 			}
@@ -97,7 +138,8 @@ export default class extends Module {
 		}
 	}
 
-	private async fetchGeminiNote(topic?: NotingTopic, keywords?: string[]) {
+	private async fetchGeminiNote(topic?: NotingTopic, keywords?: string[], now: Date = new Date()) {
+		const period = getJstPeriod(now);
 		const customEmojiCatalog = config.geminiCustomEmojiEnabled
 			? await getCustomEmojiCatalog(this.ai)
 			: null;
@@ -107,7 +149,10 @@ export default class extends Module {
 			basePrompt: config.notingGeminiPrompt,
 			keywords: keywords ?? getLearnedKeywords(this.ai),
 			recentNotes: this.getRecentList('recentGeminiNotes', MAX_RECENT_NOTES),
+			samePeriodRecentNotes: this.getRecentListByPeriod('recentGeminiNotesByPeriod', period, MAX_RECENT_NOTES_PER_PERIOD),
+			recentTopicIds: this.getRecentListByPeriod('recentNotingTopicsByPeriod', period, MAX_RECENT_TOPICS),
 			topic,
+			now,
 			log: this.log,
 			customEmojiCatalog,
 			customEmojiCategories: config.geminiCustomEmojiCategories,
