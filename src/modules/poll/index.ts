@@ -95,7 +95,19 @@ export default class extends Module {
 			}
 		});
 
-		// タイマーセット
+		const endsAt = Date.now() + duration;
+
+		// リマインド・結果発表のタイマーセット
+		this.setTimeoutWithPersistence(duration - 1000 * 60 * 5, {
+			kind: 'remind5m',
+			noteId: note.id,
+			endsAt,
+		});
+		this.setTimeoutWithPersistence(duration - 1000 * 60 * 1, {
+			kind: 'remind1m',
+			noteId: note.id,
+			endsAt,
+		});
 		this.setTimeoutWithPersistence(duration + 3000, {
 			title: poll[0],
 			noteId: note.id,
@@ -116,7 +128,31 @@ export default class extends Module {
 	}
 
 	@bindThis
-	private async timeoutCallback({ title, noteId }) {
+	private async timeoutCallback({ title, noteId, kind, endsAt }: {
+		title?: string;
+		noteId: string;
+		kind?: 'remind5m' | 'remind1m';
+		endsAt?: number;
+	}) {
+		if (kind === 'remind5m') {
+			if (typeof endsAt === 'number' && Date.now() >= endsAt - 1000 * 60) return;
+			try {
+				await this.ai.post({ renoteId: noteId });
+			} catch (e) {
+				this.log(`Failed to post 5m poll reminder: ${e}`);
+			}
+			return;
+		}
+		if (kind === 'remind1m') {
+			if (typeof endsAt === 'number' && Date.now() >= endsAt) return;
+			try {
+				await this.ai.post({ text: serifs.poll.remind1m, renoteId: noteId });
+			} catch (e) {
+				this.log(`Failed to post 1m poll reminder: ${e}`);
+			}
+			return;
+		}
+
 		const note: Note = await this.ai.api('notes/show', { noteId });
 
 		const choices = note.poll!.choices;

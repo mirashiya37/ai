@@ -48,6 +48,7 @@
 | `noting-gemini-note.test.mjs` | 独り言の Gemini 生成(`noting/gemini-note.ts`、`noting` モジュール) | 生成確率の正規化、ヒント語句抽出、日本時間の時間帯判定、プロンプト組み立て、MFM 無害化・長さ制限、`thought` 除外、失敗・空出力時のログ(キー非出力)とテンプレートへのフォールバック(要 config.json) |
 | `noting-pick-note.test.mjs` | 独り言(`pick-note.ts`、`noting` モジュール) | 語句を使うテンプレートが40%、均等に選ばれる、1日に平均30.24件(要 config.json) |
 | `kazutori-module.test.mjs` | 数取りゲーム(`kazutori` モジュール) | 15分制限、8〜23時の1時間ごと5%ランダム起動(時間帯外・進行中・1時間クールダウン除外)、残り5分の純粋RN・残り1分の引用RN・15分終了、途中再起動時の重複リマインド防止、メンション「数取り」の手動起動(要 config.json) |
+| `poll-reminder.test.mjs` | アンケートのリマインド(`poll` モジュール) | 残り5分・残り1分・結果発表の3つの永続タイマー登録、残り5分の純粋RN・残り1分の引用RN、終了後の遅延発火スキップ、従来の結果発表動作(要 config.json) |
 | `reminder-notify.test.mjs` | リマインダーの催促(`reminder` モジュール) | 放っておかれた回数に応じた言い方、2ヶ月を過ぎたら 10% で忘れる、消すときに登録したキーで待ち受けを解除する、日時を指定したものは1回だけ知らせて消す(要 config.json) |
 | `reminder-register.test.mjs` | リマインダーの登録(`reminder` モジュール) | 内容に空白・改行があっても最初の語が消えない、大文字小文字を残す、内容も引用もなければ断る、日時を指定した登録(タイマー・返事・断る範囲・日時と読まない言葉・一覧)(要 config.json) |
 | `reminder-parse-when.test.mjs` | 日時の読み取り(`reminder/parse-when.ts`) | 相対・今日/明日・日付・時刻・午前午後、年や月をまたぐ、日時と読まない言葉、指定できる範囲 |
