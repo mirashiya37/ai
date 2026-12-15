@@ -19,14 +19,22 @@ type Game = {
 	isEnded: boolean;
 	startedAt: number;
 	postId: string;
+	reminded5m?: boolean;
+	reminded1m?: boolean;
 };
 
-const limitMinutes = 10;
+const limitMinutes = 15;
+const AUTO_START_INTERVAL_MS = 1000 * 60 * 60;
+const AUTO_START_RATE = 0.05;
+const AUTO_START_HOUR_MIN = 8;
+const AUTO_START_HOUR_MAX = 23;
+const COOLDOWN_MS = 1000 * 60 * 60;
 
 export default class extends Module {
 	public readonly name = 'kazutori';
 
 	private games: loki.Collection<Game>;
+	private starting = false;
 
 	@bindThis
 	public install() {
@@ -34,6 +42,9 @@ export default class extends Module {
 
 		this.crawleGameEnd();
 		setInterval(this.crawleGameEnd, 1000);
+		setInterval(() => {
+			void this.tryAutoStart();
+		}, AUTO_START_INTERVAL_MS);
 
 		return {
 			mentionHook: this.mentionHook,
@@ -41,13 +52,61 @@ export default class extends Module {
 		};
 	}
 
+	private getRecentGame(): Game | null {
+		const games = this.games.find({});
+		return games.length == 0 ? null : games[games.length - 1];
+	}
+
+	private async startGame() {
+		if (this.starting) return;
+		this.starting = true;
+		try {
+			const post = await this.ai.post({
+				text: serifs.kazutori.intro(limitMinutes)
+			});
+
+			this.games.insertOne({
+				votes: [],
+				isEnded: false,
+				startedAt: Date.now(),
+				postId: post.id
+			});
+
+			this.subscribeReply(null, false, post.id);
+
+			this.log('New kazutori game started');
+		} finally {
+			this.starting = false;
+		}
+	}
+
+	@bindThis
+	private async tryAutoStart(now: Date = new Date(), random: () => number = Math.random) {
+		const hour = now.getHours();
+		if (hour < AUTO_START_HOUR_MIN || hour > AUTO_START_HOUR_MAX) return false;
+		if (random() >= AUTO_START_RATE) return false;
+		if (this.starting) return false;
+
+		const recentGame = this.getRecentGame();
+		if (recentGame) {
+			if (!recentGame.isEnded) return false;
+			if (now.getTime() - recentGame.startedAt < COOLDOWN_MS) return false;
+		}
+
+		try {
+			await this.startGame();
+			return true;
+		} catch (e) {
+			this.log(`Failed to auto-start kazutori game: ${e}`);
+			return false;
+		}
+	}
+
 	@bindThis
 	private async mentionHook(msg: Message) {
 		if (!msg.includes(['数取り'])) return false;
 
-		const games = this.games.find({});
-
-		const recentGame = games.length == 0 ? null : games[games.length - 1];
+		const recentGame = this.getRecentGame();
 
 		if (recentGame) {
 			// 現在アクティブなゲームがある場合
@@ -59,26 +118,13 @@ export default class extends Module {
 			}
 
 			// 直近のゲームから1時間経ってない場合
-			if (Date.now() - recentGame.startedAt < 1000 * 60 * 60) {
+			if (Date.now() - recentGame.startedAt < COOLDOWN_MS) {
 				msg.reply(serifs.kazutori.matakondo);
 				return true;
 			}
 		}
 
-		const post = await this.ai.post({
-			text: serifs.kazutori.intro(limitMinutes)
-		});
-
-		this.games.insertOne({
-			votes: [],
-			isEnded: false,
-			startedAt: Date.now(),
-			postId: post.id
-		});
-
-		this.subscribeReply(null, false, post.id);
-
-		this.log('New kazutori game started');
+		await this.startGame();
 
 		return true;
 	}
@@ -138,7 +184,7 @@ export default class extends Module {
 	}
 
 	/**
-	 * 終了すべきゲームがないかチェック
+	 * 終了すべきゲームやリマインドのタイミングがないかチェック
 	 */
 	@bindThis
 	private crawleGameEnd() {
@@ -148,9 +194,37 @@ export default class extends Module {
 
 		if (game == null) return;
 
+		const elapsed = Date.now() - game.startedAt;
+
 		// 制限時間が経過していたら
-		if (Date.now() - game.startedAt >= 1000 * 60 * limitMinutes) {
+		if (elapsed >= 1000 * 60 * limitMinutes) {
 			this.finish(game);
+			return;
+		}
+
+		// 残り1分(引用リノート)
+		if (elapsed >= 1000 * 60 * (limitMinutes - 1) && !game.reminded1m) {
+			game.reminded1m = true;
+			game.reminded5m = true;
+			this.games.update(game);
+			Promise.resolve(this.ai.post({
+				text: serifs.kazutori.remind1m,
+				renoteId: game.postId
+			})).catch(e => {
+				this.log(`Failed to post 1m kazutori reminder: ${e}`);
+			});
+			return;
+		}
+
+		// 残り5分(純粋リノート)
+		if (elapsed >= 1000 * 60 * (limitMinutes - 5) && !game.reminded5m) {
+			game.reminded5m = true;
+			this.games.update(game);
+			Promise.resolve(this.ai.post({
+				renoteId: game.postId
+			})).catch(e => {
+				this.log(`Failed to post 5m kazutori reminder: ${e}`);
+			});
 		}
 	}
 
