@@ -136,7 +136,7 @@ test('22時台の投稿数チャートが連続失敗しても最大4回で打�
 	env.setFailPost(false);
 	await env.mod.post(new Date(2026, 4, 11, 23, 0));
 	assert.equal(env.posts.length, 1);
-	assert.equal(env.posts[0].text, serifs.chart.trendPost);
+	assert.equal(env.posts[0].text, `${serifs.chart.trendPost}\n${serifs.chart.trendLearnedNote}`);
 	assert.deepEqual(env.posts[0].fileIds, ['file-1']);
 });
 
@@ -175,7 +175,7 @@ test('日曜23時台に日次が0件で週次だけ該当語句がある場合�
 	await env.mod.post(new Date(2026, 4, 10, 23, 0));
 
 	assert.equal(env.posts.length, 1);
-	assert.equal(env.posts[0].text, serifs.chart.trendPost);
+	assert.equal(env.posts[0].text, `${serifs.chart.trendPost}\n${serifs.chart.trendLearnedNote}`);
 	assert.deepEqual(env.posts[0].fileIds, ['file-1']);
 	assert.deepEqual(env.uploaded.map(u => u.filename), ['trend-ranking-weekly.png']);
 	assert.deepEqual(env.peekTrendWithCount(env.ai, 10, 1, 'daily'), []);
@@ -204,7 +204,7 @@ test('平日23時台: 該当語句0件なら投稿せず、あれば日次ラン
 	await ok.mod.post(weekday);
 	assert.equal(ok.posts.length, 1);
 	assert.equal(ok.genChartCalls, 0);
-	assert.equal(ok.posts[0].text, serifs.chart.trendPost);
+	assert.equal(ok.posts[0].text, `${serifs.chart.trendPost}\n${serifs.chart.trendLearnedNote}`);
 	assert.deepEqual(ok.posts[0].fileIds, ['file-1']);
 	assert.equal(ok.uploaded[0].filename, 'trend-ranking.png');
 	assert.equal(ok.apiCalls[0].params.comment, `${serifs.chart.trendTitle.daily}: 1. 東京(2件) / 1. @user(2件)`);
@@ -218,7 +218,7 @@ test('平日23時台: 該当語句0件なら投稿せず、あれば日次ラン
 	failed.countKeywords(failed.ai, dailyKeywords);
 	await failed.mod.post(weekday);
 	assert.equal(failed.posts.length, 1);
-	assert.equal(failed.posts[0].text, serifs.chart.trend(['東京', '＠user']));
+	assert.equal(failed.posts[0].text, `${serifs.chart.trend(['東京', '＠user'])}\n${serifs.chart.trendLearnedNote}`);
 	assert.equal(failed.posts[0].fileIds, undefined);
 });
 
@@ -235,7 +235,7 @@ test('日曜23時台は日次+週次を1ノート(2枚)にまとめて投稿し�
 	await mod.post(new Date(2026, 4, 10, 23, 5));
 
 	assert.equal(posts.length, 1);
-	assert.equal(posts[0].text, serifs.chart.trendPost);
+	assert.equal(posts[0].text, `${serifs.chart.trendPost}\n${serifs.chart.trendLearnedNote}`);
 	assert.deepEqual(posts[0].fileIds, ['file-1', 'file-2']);
 	assert.deepEqual(uploaded.map(u => u.filename), ['trend-ranking.png', 'trend-ranking-weekly.png']);
 	assert.equal(apiCalls[1].params.comment, '今週MiyaraKeyでよく見かけた言葉: 1. YouTube(3件) / 2. 東京(2件)');
@@ -257,7 +257,7 @@ test('日曜かつ月末日23時台は日次+週次+月次を1ノート(3枚)に
 	await mod.post(new Date(2026, 4, 31, 23, 0));
 
 	assert.equal(posts.length, 1);
-	assert.equal(posts[0].text, serifs.chart.trendPost);
+	assert.equal(posts[0].text, `${serifs.chart.trendPost}\n${serifs.chart.trendLearnedNote}`);
 	assert.deepEqual(posts[0].fileIds, ['file-1', 'file-2', 'file-3']);
 	assert.deepEqual(uploaded.map(u => u.filename), [
 		'trend-ranking.png',
@@ -285,7 +285,8 @@ test('月末日23時台の画像アップロード失敗時は日次・月次の
 	assert.equal(
 		posts[0].text,
 		'今日よく見かけた言葉は「東京」「＠user」でした！\n'
-		+ '4月にMiyaraKeyでよく見かけた言葉は「東京」「＠user」でした！'
+		+ '4月にMiyaraKeyでよく見かけた言葉は「東京」「＠user」でした！\n'
+		+ 'ランクインした言葉はしっかり覚えておきますね！'
 	);
 });
 
@@ -372,4 +373,57 @@ test('投稿の途中で学習(countKeywords)が走っても、新しく数え�
 		{ keyword: '東京', count: 2 },
 		{ keyword: '福岡', count: 2 },
 	]);
+});
+
+test('23時台のランキング投稿で対象期間のトップ10を強制学習・再学習し、失敗時や keywordEnabled=false 時は学習しない', { skip: skipReason }, async () => {
+	const serifs = (await import('../built/serifs.js')).default;
+	const config = (await import('../built/config.js')).default;
+	const origKeywordEnabled = config.keywordEnabled;
+
+	try {
+		config.keywordEnabled = true;
+
+		// 1) 投稿成功時: 新規学習 + 既学習語句の refreshedAt 更新(learnedAt 不変)
+		const env = await createChartEnv();
+		const oldTime = new Date(2026, 0, 1, 10, 0).getTime();
+		const learnedCol = env.ai.getCollection('_keyword_learnedKeywords');
+		learnedCol.insertOne({ keyword: 'youtube', learnedAt: oldTime, kind: 'proper' });
+		env.countKeywords(env.ai, [
+			{ id: 'n1', keywords: ['YouTube', 'ラーメン'] },
+			{ id: 'n2', keywords: ['YouTube', 'ラーメン'] },
+		]);
+		const targetDate = new Date(2026, 4, 11, 23, 0);
+		await env.mod.post(targetDate);
+
+		assert.equal(env.posts.length, 1);
+		assert.equal(env.posts[0].text, `${serifs.chart.trendPost}\n${serifs.chart.trendLearnedNote}`);
+		const yt = learnedCol.findOne({ keyword: 'youtube' });
+		assert.equal(yt.learnedAt, oldTime);
+		assert.equal(yt.refreshedAt, targetDate.getTime());
+		const ramen = learnedCol.findOne({ keyword: 'ラーメン' });
+		assert.equal(ramen.learnedAt, targetDate.getTime());
+
+		// 2) 投稿失敗時: 学習コレクションは更新されない
+		const failEnv = await createChartEnv({ failPost: true });
+		failEnv.countKeywords(failEnv.ai, [
+			{ id: 'f1', keywords: ['札幌'] },
+			{ id: 'f2', keywords: ['札幌'] },
+		]);
+		await failEnv.mod.post(targetDate);
+		assert.equal(failEnv.ai.getCollection('_keyword_learnedKeywords').count(), 0);
+
+		// 3) keywordEnabled=false 時: 学習せず、本文に trendLearnedNote も付かない
+		config.keywordEnabled = false;
+		const disabledEnv = await createChartEnv();
+		disabledEnv.countKeywords(disabledEnv.ai, [
+			{ id: 'd1', keywords: ['仙台'] },
+			{ id: 'd2', keywords: ['仙台'] },
+		]);
+		await disabledEnv.mod.post(targetDate);
+		assert.equal(disabledEnv.posts.length, 1);
+		assert.equal(disabledEnv.posts[0].text, serifs.chart.trendPost);
+		assert.equal(disabledEnv.ai.getCollection('_keyword_learnedKeywords').count(), 0);
+	} finally {
+		config.keywordEnabled = origKeywordEnabled;
+	}
 });

@@ -14,6 +14,7 @@ import { isBotNote } from './note-filter.js';
 import getDate from '@/utils/get-date.js';
 import { isMaster } from '@/utils/is-master.js';
 import { notifyMaster } from '@/utils/notify-master.js';
+import type { LearnedKeywordDoc } from '@/utils/learn-trend-keywords.js';
 
 /** 覚えてから忘れ始めるまでの日数 */
 const FORGET_AFTER_DAYS = 30;
@@ -34,12 +35,7 @@ function kanaToHira(str: string) {
 export default class extends Module {
 	public readonly name = 'keyword';
 
-	private learnedKeywords: loki.Collection<{
-		keyword: string;
-		learnedAt: number;
-		/** 固有名詞か普通名詞か(この項目を入れる前に覚えた語にはない) */
-		kind?: 'proper' | 'common';
-	}>;
+	private learnedKeywords: loki.Collection<LearnedKeywordDoc>;
 
 	private learnedAdjectives!: loki.Collection<{
 		keyword: string;
@@ -167,7 +163,7 @@ export default class extends Module {
 		}
 
 		const threshold = Date.now() - 1000 * 60 * 60 * 24 * FORGET_AFTER_DAYS;
-		const eligible = this.learnedKeywords.find({ learnedAt: { $lt: threshold } });
+		const eligible = this.learnedKeywords.find().filter(doc => Math.max(doc.learnedAt, doc.refreshedAt ?? 0) < threshold);
 		const forgotten = eligible.filter(() => Math.random() < FORGET_RATE);
 
 		for (const doc of forgotten) {
@@ -214,11 +210,19 @@ export default class extends Module {
 			const learnedCount = learned.length;
 			const properCount = learned.filter(doc => doc.kind === 'proper').length;
 			const commonCount = learned.filter(doc => doc.kind === 'common').length;
+			const trendCount = learned.filter(doc => doc.kind === 'trend').length;
 			const learnedAdjCount = this.learnedAdjectives.find({ learnedAt: { $gte: since } }).length;
+			const breakdown: string[] = [];
+			if (properCount + commonCount > 0) {
+				breakdown.push(`固有名詞 ${properCount}`, `普通名詞 ${commonCount}`);
+			}
+			if (trendCount > 0) {
+				breakdown.push(`ランキング ${trendCount}`);
+			}
 
 			const text = [
 				'語句の学習のレポートです',
-				`覚えた: ${learnedCount}個${properCount + commonCount > 0 ? `(固有名詞 ${properCount} / 普通名詞 ${commonCount})` : ''} / 忘れた: ${forgottenCount}個 / いま覚えている: ${this.learnedKeywords.count()}個`,
+				`覚えた: ${learnedCount}個${breakdown.length > 0 ? `(${breakdown.join(' / ')})` : ''} / 忘れた: ${forgottenCount}個 / いま覚えている: ${this.learnedKeywords.count()}個`,
 				`形容詞: 覚えた ${learnedAdjCount}個 / 忘れた ${forgottenAdjectiveCount}個 / いま覚えている ${this.learnedAdjectives.count()}個`,
 			].join('\n');
 

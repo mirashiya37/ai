@@ -7,6 +7,7 @@ import { formatRankingAlt, renderRanking } from './render-ranking.js';
 import { items } from '@/vocabulary.js';
 import config from '@/config.js';
 import { restoreTrendSnapshot, takeTrendSnapshot, type TrendEntry, type TrendSnapshot } from '@/utils/keyword-trend.js';
+import { filterTrendKeywordsForLearning, learnTrendKeywords } from '@/utils/learn-trend-keywords.js';
 import { neutralizeMfm } from '@/utils/neutralize-mfm.js';
 
 export function isLastDayOfMonth(date: Date): boolean {
@@ -186,12 +187,27 @@ export default class extends Module {
 				}
 			}
 
+			const allRankedKeywords = takenPeriods.flatMap(entry => entry.trend.map(t => t.keyword));
+			const learningTargets = config.keywordEnabled
+				? filterTrendKeywordsForLearning(this.ai, allRankedKeywords)
+				: [];
+			const learnedSuffix = learningTargets.length > 0 ? `\n${serifs.chart.trendLearnedNote}` : '';
+
 			const text = fileIds.length > 0
-				? serifs.chart.trendPost + (fallbackLines.length > 0 ? '\n\n' + fallbackLines.join('\n') : '')
-				: fallbackLines.join('\n');
+				? serifs.chart.trendPost + learnedSuffix + (fallbackLines.length > 0 ? '\n\n' + fallbackLines.join('\n') : '')
+				: fallbackLines.join('\n') + learnedSuffix;
 
 			this.log('Posting trend ranking...');
 			await this.ai.post(fileIds.length > 0 ? { text, fileIds } : { text });
+
+			if (learningTargets.length > 0) {
+				try {
+					const { learned, refreshed } = learnTrendKeywords(this.ai, learningTargets, { now: current.getTime() });
+					this.log(`Trend keywords learned: ${learned.length} new, ${refreshed.length} refreshed`);
+				} catch (e) {
+					this.log(`Failed to learn trend keywords: ${e}`);
+				}
+			}
 
 			this.clearFailure();
 			data.lastTrendPosted = date;
