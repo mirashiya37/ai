@@ -158,7 +158,7 @@ upstream(`syuilo/ai`)に対して、このフォークで追加・変更した�
   - **週次(毎週日曜 23時台)**: 同じノートに `trend-ranking-weekly.png`(タイトルは `serifs.chart.trendTitle.weekly`)を追加添付する。
   - **月次(毎月末日 23時台)**: 同じノートに `trend-ranking-monthly.png`(タイトルは `serifs.chart.trendTitle.monthly`)を追加添付する。日曜かつ月末日の場合は日次・週次・月次の3枚を1ノートで投稿する。
   - 本文は `serifs.chart.trendPost` を使う。対象期間すべてで該当語句が無い日は投稿しない(カウントはリセットする)。
-  - **トップ10の強制学習と再学習(`src/utils/learn-trend-keywords.ts`)**: `config.keywordEnabled` が有効なとき、発表対象となったすべての期間(日次・日曜の週次・月末の月次)のトップ10の語句(`/forget` 済みを除く)を学習済み語句へ反映する。未学習の語は新規登録し、すでに覚えている語(NFKC・大文字小文字をそろえて照合)は `learnedAt` を変えず `refreshedAt` を更新して忘却までの30日カウントをリセットする。対象語句があるときは投稿本文に `serifs.chart.trendLearnedNote` を添え、投稿成功後に反映する。
+  - **トップ10の強制学習と再学習(`src/utils/learn-trend-keywords.ts`)**: `config.keywordEnabled` が有効なとき、発表対象となったすべての期間(日次・日曜の週次・月末の月次)のトップ10の語句(`/forget` 済みを除く)を学習済み語句へ反映する。未学習の語は発表時の代表表記で新規登録し、すでに覚えている語(NFKC・大文字小文字をそろえて照合)は `learnedAt` を変えず `refreshedAt` を更新して忘却までの30日カウントをリセットする(後から `/forget` で消すときは登録された表記と完全一致で指定する。`/forget` 済みになった語は表記ゆれも含めランキングから再登録しない)。対象語句があるときは投稿本文に `serifs.chart.trendLearnedNote` を添え、投稿成功後に反映する。
 - 取り出した語句は `src/modules/chart/render-ranking.ts` で横棒グラフ画像にして添付する(同率順位は同じ順位・同じ色。本文にテキストの一覧は載せず、代替テキスト `comment` に順位・語句・件数を入れる)。
   該当する語句が無い期間は画像を添付しない。万が一ランキング画像の生成・アップロードに失敗したときは、その期間のテキスト表記(上位5語)を本文にフォールバックとして添える(全期間の画像アップロードに失敗したときはフォールバック文のみで投稿する)。
 - 集計は `data/memory.json` から分離した `data/trend.json` に保存する(初回のみ旧 `_keyword_trend` コレクションから自動移行して旧データを削除する。表記が1種類だけの語句は文字列で保持してサイズを抑える)。共通処理は `src/utils/keyword-trend.ts`。

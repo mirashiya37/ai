@@ -12,8 +12,8 @@ export type LearnedKeywordDoc = {
 };
 
 function getIgnoredKeywordSet(ai: 藍): Set<string> {
-	const data = ai.moduleData?.findOne({ module: 'keyword' });
-	const ignored = Array.isArray(data?.ignored) ? data.ignored : [];
+	const doc = ai.moduleData?.findOne({ module: 'keyword' });
+	const ignored = Array.isArray(doc?.data?.ignored) ? doc.data.ignored : [];
 	return normalizeIgnoredKeywords(
 		ignored.filter((k: unknown): k is string => typeof k === 'string'),
 	);

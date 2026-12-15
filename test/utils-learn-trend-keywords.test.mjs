@@ -35,7 +35,7 @@ test('learnTrendKeywords は未学習語句を新規登録し、既学習語句�
 
 	col.insertOne({ keyword: 'youtube', learnedAt: oldTime, kind: 'proper' });
 	col.insertOne({ keyword: 'Misskey', learnedAt: oldTime, kind: 'proper' });
-	ai.moduleData.insertOne({ module: 'keyword', ignored: ['ＮＧワード'] });
+	ai.moduleData.insertOne({ module: 'keyword', data: { ignored: ['ＮＧワード'] } });
 
 	const beforeOmikuji = getLearnedKeywords(ai, todayMidnight);
 
@@ -63,7 +63,7 @@ test('learnTrendKeywords は未学習語句を新規登録し、既学習語句�
 
 test('filterTrendKeywordsForLearning は NFKC・大小文字無視で重複と /forget 済みを除外する', () => {
 	const ai = createMockAi();
-	ai.moduleData.insertOne({ module: 'keyword', ignored: ['NGWord'] });
+	ai.moduleData.insertOne({ module: 'keyword', data: { ignored: ['NGWord'] } });
 
 	const targets = filterTrendKeywordsForLearning(ai, ['東京', '東京', 'ngword', 'Ｍｉｓｓｋｅｙ', 'misskey', '']);
 	assert.deepEqual(targets, ['東京', 'Ｍｉｓｓｋｅｙ']);
