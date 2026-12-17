@@ -7,11 +7,11 @@ export type LearnedKeywordDoc = {
 	learnedAt: number;
 	/** ランキング入り等で再学習した時刻(忘却までの期間リセット用。learnedAt は変えない) */
 	refreshedAt?: number;
-	/** 固有名詞・普通名詞・ランキング由来(この項目を入れる前に覚えた語にはない) */
-	kind?: 'proper' | 'common' | 'trend';
+	/** 固有名詞・普通名詞・ランキング由来・会話で覚えた語(この項目を入れる前に覚えた語にはない) */
+	kind?: 'proper' | 'common' | 'trend' | 'taught';
 };
 
-function getIgnoredKeywordSet(ai: 藍): Set<string> {
+export function getIgnoredKeywordSet(ai: 藍): Set<string> {
 	const doc = ai.moduleData?.findOne({ module: 'keyword' });
 	const ignored = Array.isArray(doc?.data?.ignored) ? doc.data.ignored : [];
 	return normalizeIgnoredKeywords(

@@ -211,6 +211,7 @@ export default class extends Module {
 			const properCount = learned.filter(doc => doc.kind === 'proper').length;
 			const commonCount = learned.filter(doc => doc.kind === 'common').length;
 			const trendCount = learned.filter(doc => doc.kind === 'trend').length;
+			const taughtCount = learned.filter(doc => doc.kind === 'taught').length;
 			const learnedAdjCount = this.learnedAdjectives.find({ learnedAt: { $gte: since } }).length;
 			const breakdown: string[] = [];
 			if (properCount + commonCount > 0) {
@@ -218,6 +219,9 @@ export default class extends Module {
 			}
 			if (trendCount > 0) {
 				breakdown.push(`ランキング ${trendCount}`);
+			}
+			if (taughtCount > 0) {
+				breakdown.push(`会話 ${taughtCount}`);
 			}
 
 			const text = [

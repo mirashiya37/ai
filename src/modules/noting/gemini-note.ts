@@ -322,7 +322,7 @@ export function formatJstContext(now: Date): string {
 	return `${jstStr}（${getJstPeriod(now)}）`;
 }
 
-function sanitizeRecentNoteForPrompt(note: string): string {
+export function sanitizeRecentNoteForPrompt(note: string): string {
 	return note
 		.replace(/\p{Cc}/gu, ' ')
 		.replace(/[<>]/g, c => (c === '<' ? '＜' : '＞'))
@@ -464,10 +464,16 @@ function normalizeGeminiNoteBody(
  * 文字数上限はカスタム絵文字を除いた本文の文字数で判定する。
  * 空文字や長すぎる場合は null を返す。
  */
-export function sanitizeGeminiNote(raw: string, allowedEmojiCatalog?: CustomEmojiCatalog | null): string | null {
+export function sanitizeGeminiNote(
+	raw: string,
+	allowedEmojiCatalog?: CustomEmojiCatalog | null,
+	opts?: { maxVisibleLength?: number; maxRawLength?: number },
+): string | null {
 	if (typeof raw !== 'string') return null;
+	const maxVisible = opts?.maxVisibleLength ?? MAX_NOTE_LENGTH;
+	const maxRaw = opts?.maxRawLength ?? MAX_RAW_NOTE_LENGTH;
 	const { text, visibleLength } = normalizeGeminiNoteBody(raw, allowedEmojiCatalog);
-	if (text.length === 0 || visibleLength === 0 || visibleLength > MAX_NOTE_LENGTH || text.length > MAX_RAW_NOTE_LENGTH) {
+	if (text.length === 0 || visibleLength === 0 || visibleLength > maxVisible || text.length > maxRaw) {
 		return null;
 	}
 	return text;
@@ -475,7 +481,7 @@ export function sanitizeGeminiNote(raw: string, allowedEmojiCatalog?: CustomEmoj
 
 export type GeminiPostJson = (url: string, apiKey: string, payload: unknown) => Promise<any>;
 
-const defaultPostJson: GeminiPostJson = async (url, apiKey, payload) => {
+export const defaultPostJson: GeminiPostJson = async (url, apiKey, payload) => {
 	return await got.post(url, {
 		headers: {
 			'x-goog-api-key': apiKey,

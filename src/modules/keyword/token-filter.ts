@@ -215,11 +215,19 @@ export function adjectivesOf(tokens: string[][], ignored: ReadonlySet<string>): 
 }
 
 /**
+ * 除外対象となる人名(姓・名)のトークンか。
+ * キャラクター名など辞書にフルネームで載っている名前(細分類3が「一般」)は除外しない。
+ */
+export function isExcludedPersonNameToken(token: readonly string[]): boolean {
+	return token[2] === '固有名詞' && token[3] === '人名' && token[4] !== '一般';
+}
+
+/**
  * 固有名詞のうち、覚えてよいもの(人名の姓・名を除き、読みがあるもの)。
  * キャラクター名など辞書にフルネームで載っている名前(一般)は対象にする。
  */
 export function isLearnableProperNoun(token: string[]): boolean {
-	return token[2] === '固有名詞' && (token[3] !== '人名' || token[4] === '一般') && token[8] != null;
+	return token[2] === '固有名詞' && !isExcludedPersonNameToken(token) && token[8] != null;
 }
 
 /**

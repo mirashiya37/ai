@@ -37,6 +37,7 @@ import ReminderModule from './modules/reminder/index.js';
 import CheckCustomEmojisModule from './modules/check-custom-emojis/index.js';
 import AiChatModule from './modules/aichat/index.js';
 import MasterNicknameModule from './modules/master-nickname/index.js';
+import KnowModule from './modules/know/index.js';
 
 console.log('   __    ____  _____  ___ ');
 console.log('  /__\\  (_  _)(  _  )/ __)');
@@ -80,6 +81,7 @@ promiseRetry(retry => {
 		new MasterNicknameModule(), // マスターのあだ名のコマンドと承認の返事を、トークの反応より先に処理する
 		new AiChatModule(),
 		new ReminderModule(),
+		new KnowModule(), // 「〇〇って知ってる？」が TalkModule の部分一致に横取りされないよう前に置く
 		new TalkModule(),
 		new CheckCustomEmojisModule(),
 		new EmojiModule(),
