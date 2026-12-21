@@ -1,5 +1,6 @@
 config.json
 built
+built-v2
 node_modules
 memory.json
 trend.json
