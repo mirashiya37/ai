@@ -1,6 +1,6 @@
 # ベースイメージはダイジェストで固定する(タグが指す中身が、知らないうちに変わらないように)。
 # 更新するときは `docker buildx imagetools inspect node:lts-slim` で新しいダイジェストを調べ、ビルドして確かめてから差し替える
-FROM node:lts-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS base
+FROM node:lts-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
 
 # 依存パッケージの取得(package-lock.json の変更時だけ再実行)
 FROM base AS deps
