@@ -32,15 +32,15 @@ git diff --cached
 - 実環境の値（接続先、パス、ユーザー名、メールアドレス、認証情報など）がコード・ドキュメント・テスト・コミットメッセージに紛れ込んでいないか。
 - `.gitignore` 対象（`config.json`, `data/`, `font.ttf`, `.env`, `docker-compose.override.yml` など）がステージされていないか。
 
-### B. upstream との互換性・最小差分
-- upstream のファイルに、整形・インデント・空行だけの不要な変更が入っていないか。
-- `src/vocabulary.ts` の `genItem()` を変更していないか（語句を混ぜる場合は `src/utils/gen-item-with-keyword.ts` を使う）。
-- `src/index.ts` で `KeywordModule` が `CoreModule` の次という順番を崩していないか。
+### B. v2 レイヤー境界・不変条件
+- `src/core/` が `src/builtin/`・`src/extensions/` を import していないか、`src/builtin/` が `src/extensions/` を import していないか（Milestone 1 以降）。
+- `src/vocabulary.ts`（または `src/builtin/vocabulary.ts`）の `genItem()` を変更していないか（語句を混ぜる場合は `genItemWithKeyword()` を使う）。
+- ルーティングの優先順位（`contextHook` 最優先、`KeywordModule` は `CoreModule` の直後、`TalkModule` と前後モジュールの順）を崩していないか。
 
 ### C. 共通ユーティリティ・実装規約
-- 利用者が書いた文字列を藍の投稿に含める箇所で `src/utils/neutralize-mfm.ts` を通しているか。
-- 独自の処理で既存の共通関数（`choose-pool.ts`, `is-master.ts`, `inc-love-once-a-day.ts`, `by-love.ts`, `nickname.ts`, `morph.ts`, `token-filter.ts`）を再発明していないか。
-- `@bindThis` のメソッドに直接代入していないか（テストでの差し替えは `Object.defineProperty` を使う）。
+- 利用者が書いた文字列を藍の投稿に含める箇所で MFM サニタイズ（Milestone 1 以降は `MfmService` / 現行は `src/utils/neutralize-mfm.ts`）を通しているか。
+- 移行期間中に既存の共通関数（`choose-pool.ts`, `is-master.ts`, `inc-love-once-a-day.ts`, `notify-master.ts`, `reply-with-mention.ts`, `keyword-trend.ts`, `safe-download.ts`, `by-love.ts`, `nickname.ts`, `sudachi.ts`, `token-filter.ts`）を再発明していないか。
+- v2 の新規コード（Milestone 1 以降）で `@bindThis` を使っていないか。既存コードの `@bindThis` メソッドに直接代入していないか（テストでの差し替えは `Object.defineProperty` を使う）。
 - 書き込み処理がある場合、`data/` 以外のパスに書いていないか。
 - 時刻判定は `TZ=Asia/Tokyo`（日本時間）前提で書かれているか。
 - キーワード学習・おみくじ関連では、同日同一ユーザーの再現性（`getLearnedKeywords(ai, その日の0時)`・乱数消費順）を壊していないか。

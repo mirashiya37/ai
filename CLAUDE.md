@@ -1,22 +1,21 @@
 # CLAUDE.md
 
-`syuilo/ai`(Misskey のBot「藍」)を、自サーバ向けに改修した Fork。
-ドキュメントの全体像は [docs/README.md](docs/README.md) を参照。
-(`config.json` の項目は [docs/config.md](docs/config.md)、独自機能は [docs/features.md](docs/features.md) / [docs/nickname.md](docs/nickname.md)、
+`syuilo/ai`(Misskey のBot「藍」)を原点とし、自サーバ向けに再構成する `v2` ブランチ。
+ドキュメントの全体像は [docs/README.md](docs/README.md)、`v2` の設計・境界・マイルストーンは [docs/v2-architecture.md](docs/v2-architecture.md) を参照。
+(`config.json` の項目は [docs/config.md](docs/config.md)、独自機能の仕様は [docs/features.md](docs/features.md) / [docs/nickname.md](docs/nickname.md)、
 テストは [docs/testing.md](docs/testing.md)、バージョンと履歴は [docs/versioning.md](docs/versioning.md) / [docs/changelog.md](docs/changelog.md)、
 形態素解析は [docs/morph-analyzer.md](docs/morph-analyzer.md))。
 
 ## ブランチと本番反映
 
-- `custom` が本番用。`master` は upstream(`syuilo/ai`)と同じ内容で、触らない。
-- **`custom` への push は、CI → イメージのビルド → デプロイの順で、自動的に本番へ反映される。** push の前に、本番に出してよい変更か確認する。
+- `custom` が現行本番用。`v2` は再構成用の開発ブランチ(`custom` へ反映するまで本番デプロイは走らない)。`master` は upstream(`syuilo/ai`)の参照用で触らない。
+- **`custom` への push は、CI → イメージのビルド → デプロイの順で、自動的に本番へ反映される。** push の前に、本番に出してよい変更か確認する(`v2` 完了時の切替は、現行 `custom` を `legacy-v1` 等で退避し、ユーザー承認後に実施する)。
 - **ドキュメントだけの変更(`docs/`、`CLAUDE.md`、`AGENTS.md`、`README.md` など)をコミットするときは、メッセージに `[skip ci]` を付ける。**
   CI もデプロイも動かない。コード、Dockerfile、ワークフロー、`package.json` を含むコミットには付けない(本番に反映されなくなる)。
   **コミットメッセージのどこかにこの文字列があるだけで効く**(本文で「付けない」と説明するときも同じ。実際に起きた)。
   コードと一緒に push するコミットのメッセージには、この文字列を書かない。誤って動かなかったときは、
   `gh workflow run deploy.yml --ref custom`(または Actions の Run workflow)で手動実行する。
-- upstream の取り込みは `git fetch upstream && git merge upstream/master`(rebase や force push はしない)。
-  `package.json` の `_v` が競合したら、upstream の部分だけを書き換える(フォーク側の番号は変えない)。
+- **`v2` では `git merge upstream/master` による自動マージを行わない(独立管理)。** MIT ライセンスと `syuilo/ai` の著作権表示は維持し、必要な upstream の修正があれば `upstream` リモートを参照して手動移植する。
 
 ## 公開範囲(Fork は public)
 
@@ -35,9 +34,7 @@
 - ベースイメージ(`Dockerfile` の `FROM`)は、ダイジェストで固定している。サードパーティの Actions は、
   タグでなくコミットの SHA で固定していて、コメントに版を書いている。更新するときは、新しい版を調べて SHA を差し替える(勝手には上がらない)。
 - `canvas` のインストールスクリプトは、`package.json` の `allowScripts` で許可している(npm 12 以降は、許可がないと実行されず、`canvas` が動かない)。
-- **型エラーは upstream の時点で多数あり、直さない。** Dockerfile も CI も、終了コードではなく
-  `built/index.js` の存在と構文で判定する。型エラーの修正は、頼まれたときだけ行う。
-- ただし、自分の改修では新しい型エラーを増やさない。変更前後で `npx tsc --noEmit` のエラー件数を比べ、増えていたら直す。
+- **v2 では TypeScript `strict: true` で型エラー 0 件を CI の必須ゲートにする**(Milestone 1 の新基盤構築完了以降)。Milestone 1 完了までの移行期間中は現行どおり、Dockerfile も CI も終了コードではなく `built/index.js` の存在と構文で判定し、変更前後で `npx tsc --noEmit` のエラー件数を比較して既存の型エラーを増やさない。
 - `config.json` が無くてもビルドは通る(実行時に必要)。
 
 ## テスト
@@ -47,23 +44,25 @@
 - 単体テストのあとは、試験した内容を抜粋して、**実際の Misskey と藍を Docker のコンテナで動かして**確かめる(本番と同じ Dockerfile のイメージ、本番と同じ版・設定の Misskey)。
   コンテナを使わないほうがよい場合は、理由を示して承認を得る。
 - Sudachi・MeCab などの外部コマンドは、偽物を作って代用しない。手元に無ければ、入れるかを先に確認する。方針の詳細は [docs/testing.md](docs/testing.md) の「方針」。
-- `@bindThis` のメソッドに代入しない(クラス共通の関数が書き換わる)。テストで差し替えるときは `Object.defineProperty` を使う。
+- v2 の新規コード(Milestone 1 以降)では `@bindThis` を使わない(DI と関数ベース設計でテスト可能にする)。既存コードのテスト差し替えが必要な間のみ `Object.defineProperty` を使う。
 
-## 改修の方針
+## 改修の方針(v2 レイヤー境界)
 
-- upstream のファイルへの変更は最小限にする。merge の競合を減らすため、整形・インデント・空行だけの変更はしない。
-- 自サーバ固有の値(除外するユーザー ID、カスタム絵文字名、投稿時刻など)は、既存の独自改修と同じ場所に置く。
-- コミットは機能ごとに分け、日本語で `type(scope): 内容` の形式にする(例: `feat(reversi): …`、`fix(core): …`、`refactor(talk): …`、`test(keyword): …`、`chore: …`)。
-  挙動を変える修正(`fix`)と、変えない整理(`refactor`)は、同じコミットに混ぜない。
-  本文には変更の理由を書く。
-- upstream のコードの不具合は、直すかを確認したうえで、`fix` のコミットで直してよい(独自の修正として扱い、`_v` を上げる)。
-  不具合ではない upstream のコードは、同じ処理があっても共通にしない(upstream の挨拶・リバーシなどの「1日1回」の処理など)。
-- 独自の処理で同じことを書くときは、すでにある共通の関数を使う。
-  - `src/utils/`: `choose-pool.ts`(割合でどちらの候補から選ぶか)、`is-master.ts`(マスターの判定)、`inc-love-once-a-day.ts`(親愛度を1日1回上げる)、`notify-master.ts`(マスターにチャットで通知する)、`reply-with-mention.ts`(投稿返信時のメンション付与)、`keyword-trend.ts`(日次・週次・月次のトレンド集計)、`safe-download.ts`(制限付きの外部ダウンロード)
-  - `src/utils/neutralize-mfm.ts`: 利用者が書いた文字列を藍の投稿に入れるときは、これを通す(メンション・MFM・リンクにならないようにする)
+- **ベース層(`src/core/` + `src/builtin/`)と独自拡張層(`src/extensions/`)を厳格に分離する**(Milestone 1 以降。[docs/v2-architecture.md](docs/v2-architecture.md))。
+  - `src/core/` は `src/builtin/`・`src/extensions/` を import しない。
+  - `src/builtin/` は `src/extensions/` を import しない(拡張ポイントのインターフェース経由でのみ連携する)。
+  - `src/extensions/` を外しても、`src/core/` + `src/builtin/` だけで「最適化された素の藍(`v2-base`)」としてビルド・テスト・起動できる状態を保つ。
+- ルーティング優先順位(`src/routing.ts`)、定時ジョブ時刻表(`src/schedule.ts`)、設定スキーマ(`src/config.ts`)、DB スキーマ(`src/core/db/`)は宣言的に集約し、全体像を1か所で把握できるようにする(Milestone 1 以降)。
+- upstream 由来の不具合は、確認のうえで `fix` コミットとして `builtin/` に取り込んでよい。
+- 移行期間中に既存コードを改修するときは、既存の共通関数を再発明しない(これらは Milestone 1〜3 で `src/core/` および `src/extensions/` へ統合する)。
+  - `src/utils/`: `choose-pool.ts`(割合でどちらの候補から選ぶか)、`is-master.ts`(マスターの判定)、`inc-love-once-a-day.ts`(親愛度を1日1回上げる)、`notify-master.ts`(マスターにチャットで通知する)、`reply-with-mention.ts`(投稿返信時のメンション付与)、`keyword-trend.ts`(日次・週次・月次のトレンド集計)、`safe-download.ts`(制限付きの外部ダウンロード)、`neutralize-mfm.ts`(利用者が書いた文字列の MFM 無害化)
   - `src/modules/talk/`: `by-love.ts`(親愛度でセリフを選ぶ。境目の既定は 5 / -3)、`nickname.ts`(あだ名を考える・呼び名にできるか・誰のあだ名か)
   - `src/modules/keyword/`: `sudachi.ts`(Sudachi による形態素解析)、`token-filter.ts`(覚える語の判定と分類)
-- 機能を追加・変更したら、[docs/features.md](docs/features.md) も更新する。
+- コミットは機能ごとに分け、日本語で `type(scope): 内容` の形式にする(例: `feat(core): …`、`fix(builtin): …`、`refactor(ext): …`、`test(keyword): …`、`chore: …`)。
+  挙動を変える修正(`fix`)と、変えない整理(`refactor`)は、同じコミットに混ぜない。
+  本文には変更の理由を書く。
+- 利用者が書いた文字列を藍の投稿に含める箇所は、必ず MFM サニタイズ(Milestone 1 以降は `MfmService` / 現行は `src/utils/neutralize-mfm.ts`)を通す。
+- 機能を追加・変更したら、[docs/features.md](docs/features.md) および必要に応じて [docs/v2-architecture.md](docs/v2-architecture.md) を更新する。
 
 ## 学習した語句(キーワード)を使うとき
 
@@ -86,6 +85,7 @@
 - 機能や修正を入れたときは、`_v` を上げ、[docs/changelog.md](docs/changelog.md) に追記する。**push していない変更は1つのバージョンにまとめる**
   (機能ごとのコミットでは上げず、push の直前に、前回 push した版から1回だけ、`chore:` コミットで上げる)。
   `docs`・`chore`・`ci`・`refactor`・`test` では上げない。Git のタグは付けない。
+- `v2` では、本番切替時に `<upstream>-mkX.Y.Z` 形式から独自の SemVer へ移行する方針(`v2` 開発中のバージョン確定は切替直前に行う)。
 - 破壊的変更の定義や、複数の種類が混ざるときの扱いは [docs/versioning.md](docs/versioning.md) を参照。
 
 ## 実行環境
