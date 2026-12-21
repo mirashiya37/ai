@@ -24,8 +24,8 @@
 
 | レイヤー | 採用技術 | 採用理由・注意点 |
 |---|---|---|
-| **言語・ランタイム** | TypeScript 5.x (`strict: true`) / `node:lts-slim`(ダイジェスト固定、Node.js LTS・ESM) | Misskey 公式 `mfm-js` 100% 互換、標準 `fetch` / `FormData` / `crypto.randomUUID` / `node:sqlite` / `node:test` 活用(`engines`・`@types/node` は固定ダイジェストの `node --version` に合わせる) |
-| **設定管理** | `zod@^3.24`（`.env` 環境変数優先＋`config.json` フォールバック） | Docker Compose 運用向けに環境変数(`.env`)を正とし、既存 `config.json` も存在すれば移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値)。起動時スキーマ検証・型推論を一元化し、`.env.example` を提供する |
+| **言語・ランタイム** | TypeScript 最新安定版(現行最新 `7.1.2`、`strict: true`) / `node:lts-slim`(最新ダイジェスト固定、Node.js 26 LTS・ESM) | Misskey 公式 `mfm-js`(`0.29.0`) 100% 互換、標準 `fetch` / `FormData` / `crypto.randomUUID` / `node:sqlite` / `node:test` 活用 |
+| **設定管理** | `zod@^4`(現行最新 `4.6.7`、`.env` 環境変数優先＋`config.json` フォールバック) | Docker Compose 運用向けに環境変数(`.env`)を正とし、既存 `config.json` も存在すれば移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値)。起動時スキーマ検証・型推論を一元化し、`.env.example` を提供する |
 | **永続化（DB）** | SQLite (WAL モード) + Node.js 標準 `node:sqlite` (`DatabaseSync`) + 型付き Repository (`data/ai.db`) | 1秒ごとの全量 JSON ダンプを廃止。外部 SQLite ドライバ・ORM・`allowScripts` 依存なしで透明性と保守性を確保 |
 | **形態素解析** | Sudachi (`SudachiDict full`) 常駐プロセス | `MorphAnalyzer` インターフェース配下に隠蔽。排他キュー＋EOS フレーミング＋大容量非ブロッキング収集＋自動再起動（脱 Python の `sudachi.rs` CLI 常駐を第一候補、ビルド負荷次第で `sudachipy` 常駐も選択可） |
 | **画像生成** | `@napi-rs/canvas` (Skia) | Cairo/Pango 等の OS 共有ライブラリを廃止。`GlobalFonts.registerFromPath('./font.ttf', ...)` を使用し、Phase A-2 / B で旧画像と視覚比較する |

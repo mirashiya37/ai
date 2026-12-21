@@ -70,7 +70,8 @@ src/
 ## 3. コンポーネント別詳細設計
 
 ### 3.1 ランタイム・TypeScript 設定(`tsconfig.v2.json`)・CI
-- **ランタイム**: Step 1-1 着手時に `Dockerfile` で固定している `node:lts-slim` ダイジェストの `node --version` を確認し、`package.json` の `engines.node` および `@types/node` のメジャー版をそれに揃える(手元環境の版で決め打ちしない)。`node:sqlite` の利用可否と `ExperimentalWarning` 有無も固定イメージ上で確認する。
+- **ランタイム**: `Dockerfile` の `node:lts-slim` を最新 LTS ダイジェスト(Node 26 LTS、`sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e`)へ更新し、`@types/node` を最新(`26.6.12`)へ揃える。手元ホスト(Node 24 LTS)でも開発・テストできるよう `package.json` の `engines.node` は `>=24.0.0` とし、コンテナ・CI では最新 Node 26 LTS で検証する。
+- **TypeScript 最新化(`7.1.2`)**: 基本方針として最新安定版(`typescript@7.1.2`)を採用する。ただし移行期間中は既存 `npm run build`(`tspc` / `ts-patch`)との互換性を Step 1-1 冒頭で検証し、万一 `ts-patch` が TS 7 と非互換で既存テストを壊す場合は、共存期間のみ互換のある最新系で進め、Milestone 3 完了(`ts-patch` 撤廃)時に TS 7 最新へ切り上げる判断をユーザーへ報告する。
 - **既存 `tsconfig.json` との分離**: 移行期間中、既存 `tsconfig.json` の `exclude` に `"src/core"`, `"src/builtin"`, `"src/extensions"`, `"src/routing.ts"`, `"src/schedule.ts"`, `"src/v2-config.ts"` を追加し、既存 `tspc` の型エラー件数と `built/` 出力に影響を与えない。
 - **`tsconfig.v2.json`**:
   - `target: "ES2024"`, `module: "NodeNext"`, `moduleResolution: "NodeNext"`, `outDir: "./built-v2"`
@@ -171,10 +172,12 @@ src/
 
 ## 4. 依存パッケージ変更とロックファイル方針
 
-- **追加・更新する依存**:
-  - `zod@^3.24`（メジャー版固定で安定 API を利用）
-  - `@napi-rs/canvas`（Skia プリビルド・Cairo/Pango 非依存）
-  - `@types/node`（Dockerfile の固定ダイジェストの Node メジャー版に合わせて更新）
+- **追加・更新する依存(基本すべて最新安定版へ揃える)**:
+  - `typescript`: `7.1.2`(※既存 `tspc` 互換を Step 1-1 で確認)
+  - `zod`: `^4.6.7`
+  - `@napi-rs/canvas`: `^1.2.1`(Skia プリビルド・Cairo/Pango 非依存)
+  - `@types/node`: `^26.6.12`(最新 Node LTS 合わせ)
+  - `mfm-js`: `^0.29.0`、`ws`: `^8.23.4`(既存テスト全通過を確認しつつ最新化)
 - **追加しないもの**: 外部 SQLite ドライバ(`node:sqlite` 標準利用)、ORM、`dotenv`。
 - **ロックファイル生成**: `node_modules` の無い一時ディレクトリに `package.json` と `.npmrc` を置き、`node:lts-slim` コンテナで `npm install --package-lock-only` → `npm ci` で `@napi-rs/canvas` の Linux バイナリ解決を検証。
 
