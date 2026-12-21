@@ -29,6 +29,7 @@ npm run build:v2 && npm run test:v2
 ```
 
 - `npm run build:v2` は `tsconfig.v2.json` で型エラー 0 件を必須として `built-v2/` へ出力する。`npm run test:v2` は `test/v2/*.test.mjs` を実行する(CI でも実行される)。
+- 移行期間中の既存 `npx tsc --noEmit` の基準エラー件数は 80 件(`@types/node@26` 更新に伴う `src/modules/aichat/index.ts` の `got.post` 2件を含む。v2 移行完了時に 0 件となる)。
 
 - `npm run build` は upstream の型エラーにより終了コード 2 で終わるため、`|| true` を挟むか別行で実行する。
 

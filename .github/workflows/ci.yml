@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [v2]
   pull_request:
   workflow_call:
 
@@ -36,7 +38,7 @@ jobs:
 
       - name: Check v2 core boundary and @bindThis ban
         run: |
-          if grep -rnE "^\s*@bindThis\b|(from|import)\s*\(?\s*['\"][^'\"]*(builtin|extensions|modules)" src/core/; then
+          if grep -rnE "^\s*@bindThis\b|(from|import)\s*\(?\s*['\"](\.\./\.\./|\.\./[^./][^'\"]*(builtin|extensions|modules|v2-config|routing|schedule|ai|config))" src/core/; then
             echo "v2 core boundary or @bindThis rule violation detected"
             exit 1
           fi
