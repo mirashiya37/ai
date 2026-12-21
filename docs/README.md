@@ -15,3 +15,4 @@
 | [CLAUDE.md](../CLAUDE.md) | 開発ルール、公開範囲、ビルド・CI、改修時の不変条件、エージェントの役割分担 |
 | [v2-architecture.md](v2-architecture.md) | `v2` ブランチの再構成設計(`core/` + `builtin/` と `extensions/` の境界、スキーマ、マイルストーン) |
 | [v2-milestone1-design.md](v2-milestone1-design.md) | `v2` Milestone 1(`src/core/` 基盤)の詳細実装設計書 |
+| [v2-milestone2-design.md](v2-milestone2-design.md) | `v2` Milestone 2(`src/builtin/` 標準25モジュール → `v2-base`)の詳細実装設計書 |
