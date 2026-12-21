@@ -1,0 +1,299 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import WebSocket from 'ws';
+import type { LogFn } from '../types/common.js';
+
+export interface WebSocketLike {
+	readonly readyState: number;
+	send(data: string): void;
+	close(): void;
+	on(event: 'open', listener: () => void): unknown;
+	on(event: 'close', listener: () => void): unknown;
+	on(event: 'error', listener: (err: Error) => void): unknown;
+	on(event: 'message', listener: (data: WebSocket.RawData) => void): unknown;
+}
+
+export interface MisskeyStreamOptions {
+	wsUrl: string;
+	token: string;
+	reconnectBaseMs?: number | undefined;
+	reconnectMaxMs?: number | undefined;
+	webSocketFactory?: ((url: string) => WebSocketLike) | undefined;
+	logger?: LogFn | undefined;
+}
+
+export interface ChannelConnection extends EventEmitter {
+	readonly id: string;
+	readonly channel: string;
+	send(type: string, body?: unknown): void;
+	dispose(): void;
+}
+
+interface InternalPool {
+	readonly id: string;
+	readonly channel: string;
+	refCount: number;
+}
+
+class ManagedChannelConnection extends EventEmitter implements ChannelConnection {
+	public readonly id: string;
+	public readonly channel: string;
+	private readonly onSend: (type: string, body?: unknown) => void;
+	private readonly onDispose: () => void;
+	private disposed = false;
+
+	constructor(
+		id: string,
+		channel: string,
+		onSend: (type: string, body?: unknown) => void,
+		onDispose: () => void,
+	) {
+		super();
+		this.id = id;
+		this.channel = channel;
+		this.onSend = onSend;
+		this.onDispose = onDispose;
+	}
+
+	send(type: string, body?: unknown): void {
+		if (this.disposed) return;
+		this.onSend(type, body);
+	}
+
+	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		this.removeAllListeners();
+		this.onDispose();
+	}
+}
+
+interface NonSharedRecord {
+	readonly id: string;
+	readonly channel: string;
+	readonly params: Record<string, unknown> | undefined;
+	readonly connection: ManagedChannelConnection;
+}
+
+/**
+ * ws ベースの自動再接続・チャンネル多重化 Misskey Streaming クライアント。
+ */
+export class MisskeyStream extends EventEmitter {
+	private readonly wsUrl: string;
+	private readonly token: string;
+	private readonly reconnectBaseMs: number;
+	private readonly reconnectMaxMs: number;
+	private readonly webSocketFactory: (url: string) => WebSocketLike;
+	private readonly logger: LogFn;
+
+	private ws: WebSocketLike | null = null;
+	private state: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed' = 'idle';
+	private reconnectAttempt = 0;
+	private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+	private readonly sendBuffer: string[] = [];
+
+	private readonly sharedPools = new Map<string, InternalPool>();
+	private readonly sharedConnections = new Map<string, Set<ManagedChannelConnection>>();
+	private readonly nonSharedConnections = new Map<string, NonSharedRecord>();
+
+	constructor(options: MisskeyStreamOptions) {
+		super();
+		this.wsUrl = options.wsUrl.replace(/\/+$/, '');
+		this.token = options.token;
+		this.reconnectBaseMs = options.reconnectBaseMs ?? 1_000;
+		this.reconnectMaxMs = options.reconnectMaxMs ?? 30_000;
+		this.webSocketFactory = options.webSocketFactory ?? ((url) => new WebSocket(url));
+		this.logger = options.logger ?? (() => {});
+	}
+
+	connect(): void {
+		if (this.state === 'connected' || this.state === 'connecting' || this.state === 'reconnecting') return;
+		this.state = 'connecting';
+		this.openSocket();
+	}
+
+	close(): void {
+		this.state = 'closed';
+		if (this.reconnectTimer) {
+			clearTimeout(this.reconnectTimer);
+			this.reconnectTimer = null;
+		}
+		if (this.ws) {
+			try {
+				this.ws.close();
+			} catch {
+				// ignore close errors
+			}
+			this.ws = null;
+		}
+	}
+
+	useSharedConnection(channel: string): ChannelConnection {
+		let pool = this.sharedPools.get(channel);
+		if (!pool) {
+			pool = { id: randomUUID(), channel, refCount: 0 };
+			this.sharedPools.set(channel, pool);
+			this.sharedConnections.set(pool.id, new Set());
+			this.sendIfConnected({ type: 'connect', body: { channel, id: pool.id } });
+		}
+		pool.refCount++;
+
+		const poolId = pool.id;
+		const conn = new ManagedChannelConnection(
+			poolId,
+			channel,
+			(type, body) => this.sendChannelMessage({ type: 'ch', body: { id: poolId, type, body } }),
+			() => {
+				const set = this.sharedConnections.get(poolId);
+				set?.delete(conn);
+				const currentPool = this.sharedPools.get(channel);
+				if (currentPool) {
+					currentPool.refCount--;
+					if (currentPool.refCount <= 0) {
+						this.sharedPools.delete(channel);
+						this.sharedConnections.delete(poolId);
+						this.sendIfConnected({ type: 'disconnect', body: { id: poolId } });
+					}
+				}
+			},
+		);
+		this.sharedConnections.get(poolId)?.add(conn);
+		return conn;
+	}
+
+	connectToChannel(channel: string, params?: Record<string, unknown>): ChannelConnection {
+		const id = randomUUID();
+		const conn = new ManagedChannelConnection(
+			id,
+			channel,
+			(type, body) => this.sendChannelMessage({ type: 'ch', body: { id, type, body } }),
+			() => {
+				this.nonSharedConnections.delete(id);
+				this.sendIfConnected({ type: 'disconnect', body: { id } });
+			},
+		);
+		this.nonSharedConnections.set(id, { id, channel, params, connection: conn });
+		this.sendIfConnected({ type: 'connect', body: { channel, id, ...(params ? { params } : {}) } });
+		return conn;
+	}
+
+	private openSocket(): void {
+		if (this.state === 'closed') return;
+		if (this.ws) {
+			try {
+				this.ws.close();
+			} catch {
+				// ignore close errors
+			}
+			this.ws = null;
+		}
+		const url = `${this.wsUrl}/streaming?i=${encodeURIComponent(this.token)}`;
+		let ws: WebSocketLike;
+		try {
+			ws = this.webSocketFactory(url);
+		} catch (err) {
+			this.logger(`[stream] Failed to create WebSocket: ${String(err)}`);
+			this.state = 'reconnecting';
+			this.scheduleReconnect();
+			return;
+		}
+		this.ws = ws;
+
+		ws.on('open', () => {
+			if (this.ws !== ws) return;
+			this.state = 'connected';
+			this.reconnectAttempt = 0;
+			this.emit('_connected_');
+
+			// 先に全共有/非共有チャンネルを購読(connect)してから、溜めていた ch メッセージを送る
+			for (const pool of this.sharedPools.values()) {
+				ws.send(JSON.stringify({ type: 'connect', body: { channel: pool.channel, id: pool.id } }));
+			}
+			for (const rec of this.nonSharedConnections.values()) {
+				ws.send(
+					JSON.stringify({
+						type: 'connect',
+						body: { channel: rec.channel, id: rec.id, ...(rec.params ? { params: rec.params } : {}) },
+					}),
+				);
+			}
+
+			const queued = this.sendBuffer.splice(0, this.sendBuffer.length);
+			for (const payload of queued) {
+				ws.send(payload);
+			}
+		});
+
+		ws.on('message', (raw) => {
+			if (this.ws !== ws) return;
+			try {
+				const text = typeof raw === 'string' ? raw : raw.toString('utf8');
+				const parsed = JSON.parse(text) as { type?: string; body?: unknown };
+				if (typeof parsed.type !== 'string') return;
+
+				if (parsed.type === 'channel' && parsed.body && typeof parsed.body === 'object') {
+					const chBody = parsed.body as { id?: string; type?: string; body?: unknown };
+					if (typeof chBody.id === 'string' && typeof chBody.type === 'string') {
+						const shared = this.sharedConnections.get(chBody.id);
+						if (shared) {
+							for (const c of shared) {
+								c.emit(chBody.type, chBody.body);
+								c.emit('*', { type: chBody.type, body: chBody.body });
+							}
+						} else {
+							const nonShared = this.nonSharedConnections.get(chBody.id);
+							if (nonShared) {
+								nonShared.connection.emit(chBody.type, chBody.body);
+								nonShared.connection.emit('*', { type: chBody.type, body: chBody.body });
+							}
+						}
+					}
+				} else {
+					this.emit(parsed.type, parsed.body);
+					this.emit('*', { type: parsed.type, body: parsed.body });
+				}
+			} catch (err) {
+				this.logger(`[stream] Failed to parse message: ${String(err)}`);
+			}
+		});
+
+		ws.on('error', (err) => {
+			if (this.ws !== ws) return;
+			this.logger(`[stream] WebSocket error: ${err.message}`);
+		});
+
+		ws.on('close', () => {
+			if (this.ws !== ws) return;
+			this.ws = null;
+			if (this.state === 'closed') return;
+			this.state = 'reconnecting';
+			this.emit('_disconnected_');
+			this.scheduleReconnect();
+		});
+	}
+
+	private scheduleReconnect(): void {
+		if (this.state === 'closed' || this.reconnectTimer) return;
+		const delay = Math.min(this.reconnectBaseMs * Math.pow(2, this.reconnectAttempt), this.reconnectMaxMs);
+		this.reconnectAttempt++;
+		this.reconnectTimer = setTimeout(() => {
+			this.reconnectTimer = null;
+			this.openSocket();
+		}, delay);
+	}
+
+	private sendIfConnected(payload: unknown): void {
+		if (this.state === 'connected' && this.ws && this.ws.readyState === WebSocket.OPEN) {
+			this.ws.send(JSON.stringify(payload));
+		}
+	}
+
+	private sendChannelMessage(payload: unknown): void {
+		const serialized = JSON.stringify(payload);
+		if (this.state === 'connected' && this.ws && this.ws.readyState === WebSocket.OPEN) {
+			this.ws.send(serialized);
+		} else if (this.state !== 'closed') {
+			this.sendBuffer.push(serialized);
+		}
+	}
+}

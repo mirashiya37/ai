@@ -163,9 +163,8 @@ src/
   - `neutralizeMfm(text)`: **現行 `src/utils/neutralize-mfm.ts` の正規表現ベースの全角変換ロジックをそのまま引き継ぐ**(挙動変更リスクを避けるため `mfm-js` 化しない)。タグ付きテンプレート `` mfm`...${userText}...` `` も内部でこれを使う。
   - `stripMfm(text)`: 現行 `src/modules/keyword/strip-mfm.ts` の `mfm-js` ベースロジックを引き継ぐ。
 - **MorphService(`src/core/services/morph-service.ts`)**:
-  - `MorphAnalyzer` インターフェース(`tokenize(texts: string[]): Promise<MorphToken[][]>`)。
-  - **Sudachi 常駐プロセスのデッドロック防止**: `sudachipy` は Python CLI のためパイプ接続時に stdout がブロックバッファリングされる。対策として **`PYTHONUNBUFFERED=1` を付与したうえで、1行ごとに `flush=True` を行う極小 Python ラッパー(または `sudachi.rs` CLI バイナリ)** を常駐させる。あわせて **現行 `src/modules/keyword/sudachi.ts` と同じ入力正規化(`replace(/\s+/g, ' ')` および 5000 文字切り詰め)** を必須とし、バッチ内の入力件数と `EOS` 数の完全一致を検証する。
-  - Step 1-4 実装時に、実環境の Sudachi(または本番 Dockerfile イメージ)でパイプフラッシュ・大容量バッチ・タイムアウト自動再起動を必ず実測検証する。
+  - `MorphAnalyzer` インターフェース(`tokenize(texts: readonly string[]): Promise<MorphToken[][]>`, `dispose?(): void`)。
+  - **Sudachi 常駐プロセス(`mode: 'resident'` 既定、`oneshot` も選択可)**: 本番イメージ上の実 `sudachipy 0.7.0` + `SudachiDict full` に対して `PYTHONUNBUFFERED=1` を付与するだけでラッパー不要・パイプフラッシュ正常動作(1バッチ目 57ms、2バッチ目 0ms)を実測確認済み。あわせて **現行 `src/modules/keyword/sudachi.ts` と同じ入力正規化(`replace(/[\n\s\t]/g, ' ')` および 5000 文字切り詰め)** とバッチ内 `EOS` 数の完全一致検証、タイムアウト・異常終了時の自動再起動を備える。終了時(SIGTERM 等)には必ず `dispose()` を呼ぶ。
 - **RenderService(`src/core/services/render-service.ts`)**: `@napi-rs/canvas` の `createCanvas` と `GlobalFonts.registerFromPath('./font.ttf', 'CustomFont')` をラップ。
 - **LlmService(`src/core/services/llm-service.ts`) & CustomEmojiCatalog(`src/core/services/custom-emoji-catalog.ts`)**: Gemini API 呼び出し(`x-goog-api-key`・キー秘匿ログ・タイムアウト)と Misskey `emojis` 30分キャッシュ・初回失敗時1分リトライ。
 
