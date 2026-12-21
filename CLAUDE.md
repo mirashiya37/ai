@@ -62,6 +62,7 @@
   挙動を変える修正(`fix`)と、変えない整理(`refactor`)は、同じコミットに混ぜない。
   本文には変更の理由を書く。
 - 利用者が書いた文字列を藍の投稿に含める箇所は、必ず MFM サニタイズ(Milestone 1 以降は `MfmService` / 現行は `src/utils/neutralize-mfm.ts`)を通す。
+- **v2 での設定管理(Milestone 1 以降)**: 環境変数(`.env`)を正とし、`config.json` は存在時のみ移行用フォールバックとする(優先順位: 環境変数 > `config.json` > 既定値)。設定項目を追加・変更したら、[docs/config.md](docs/config.md) と `.env.example` を更新する。
 - 機能を追加・変更したら、[docs/features.md](docs/features.md) および必要に応じて [docs/v2-architecture.md](docs/v2-architecture.md) を更新する。
 
 ## 学習した語句(キーワード)を使うとき
@@ -106,6 +107,7 @@ Gemini(Antigravity) と Claude を連携させて開発を進める。
   - **軽量・高速(Flash)**: コードベース内の簡単な調査、定型作業(`_v`・`docs/changelog.md` の更新、コミット・push、`gh` でのデプロイ確認、軽微な修正)。
 - **Claude**: 実装差分(`git diff` や直近コミット)のクロスレビュー、および藍のセリフ(`src/serifs.ts` など)の表現・口調調整を担当する。
 - **クロスレビュー**: コミットや push の前に、実装担当とは別モデルで `.agents/skills/cross-review/SKILL.md` の観点に沿ってレビューする。レビュー結果の受け渡しには `.reviews/`(Git 管理外、既定は `.reviews/latest.md`)を使う。
-  - Gemini が実装した場合は、`.agents/skills/cross-review/scripts/claude-review.mjs` で Claude CLI を読み取り専用で自動呼び出しし、`.reviews/latest.md` に保存する(`--mode review` / `final` / `serif`)。
-  - `Must Fix` と明確な `Should Fix` は Gemini が自動で修正・再テスト・再レビューまで回し(最大2回)、仕様判断(`Nit` の採否など)と Docker テスト後の最終 `push` のみユーザーに確認する。
+  - **`v2` の各マイルストーンでは、実装前に詳細設計書を作成してクロスレビューを実施し、ユーザー承認を得てから実装へ進む。**
+  - Gemini が実装・設計した場合は、`.agents/skills/cross-review/scripts/claude-review.mjs` で Claude CLI を読み取り専用で自動呼び出しし、**`--archive` を付けてレビュー履歴を `.reviews/` に記録保存する**(`--mode review` / `final` / `serif`)。
+  - `Must Fix` と明確な `Should Fix` は Gemini が自動で修正・再テスト・再レビューまで回し(最大2回)、仕様判断(`Nit` の採否など)・設計承認・Docker テスト後の最終 `push` はユーザーに確認する。
 - **同時編集しない**: 同じファイルを両方で同時に編集せず、`git diff` やコミットを区切りにして引き継ぐ。大きな改修は作業ブランチを切って進める。

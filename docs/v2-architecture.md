@@ -24,9 +24,9 @@
 
 | レイヤー | 採用技術 | 採用理由・注意点 |
 |---|---|---|
-| **言語・ランタイム** | TypeScript 5.x (`strict: true`) / `node:lts-slim`(ダイジェスト固定、Node.js 22+ LTS・ESM) | Misskey 公式 `mfm-js` 100% 互換、標準 `fetch` / `FormData` / `crypto.randomUUID` / `node:test` 活用 |
-| **設定管理** | `zod`（`.env` 環境変数優先＋`config.json` フォールバック） | Docker Compose 運用向けに環境変数(`.env`)を正とし、既存 `config.json` も存在すれば移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値)。起動時スキーマ検証・型推論を一元化し、`.env.example` を提供する |
-| **永続化（DB）** | SQLite (WAL モード) + `drizzle-orm` (`data/ai.db`) | 1秒ごとの全量 JSON ダンプを廃止。`better-sqlite3` 採用時は `allowScripts` 維持、`node:sqlite` が LTS で安定版ならネイティブビルド・`allowScripts` も廃止可 |
+| **言語・ランタイム** | TypeScript 5.x (`strict: true`) / `node:lts-slim`(ダイジェスト固定、Node.js LTS・ESM) | Misskey 公式 `mfm-js` 100% 互換、標準 `fetch` / `FormData` / `crypto.randomUUID` / `node:sqlite` / `node:test` 活用(`engines`・`@types/node` は固定ダイジェストの `node --version` に合わせる) |
+| **設定管理** | `zod@^3.24`（`.env` 環境変数優先＋`config.json` フォールバック） | Docker Compose 運用向けに環境変数(`.env`)を正とし、既存 `config.json` も存在すれば移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値)。起動時スキーマ検証・型推論を一元化し、`.env.example` を提供する |
+| **永続化（DB）** | SQLite (WAL モード) + Node.js 標準 `node:sqlite` (`DatabaseSync`) + 型付き Repository (`data/ai.db`) | 1秒ごとの全量 JSON ダンプを廃止。外部 SQLite ドライバ・ORM・`allowScripts` 依存なしで透明性と保守性を確保 |
 | **形態素解析** | Sudachi (`SudachiDict full`) 常駐プロセス | `MorphAnalyzer` インターフェース配下に隠蔽。排他キュー＋EOS フレーミング＋大容量非ブロッキング収集＋自動再起動（脱 Python の `sudachi.rs` CLI 常駐を第一候補、ビルド負荷次第で `sudachipy` 常駐も選択可） |
 | **画像生成** | `@napi-rs/canvas` (Skia) | Cairo/Pango 等の OS 共有ライブラリを廃止。`GlobalFonts.registerFromPath('./font.ttf', ...)` を使用し、Phase A-2 / B で旧画像と視覚比較する |
 | **CPU 探索（リバーシ）** | `worker_threads` | `child_process.fork` を置き換え、軽量・型安全な IPC でイベントループ阻害を防止 |
@@ -39,14 +39,15 @@
 ```text
 src/
 ├── index.ts                 # エントリポイント（DI 組立・起動）
-├── config.ts                # Zod による環境変数(.env) / config.json 統合スキーマ定義
+├── v2-config.ts             # Zod による環境変数(.env) / config.json 統合スキーマ合成(切替時に src/config.ts へ統合)
 ├── routing.ts               # 全モジュールの優先度ステージ定義（1ファイルで全体把握）
 ├── schedule.ts              # 全定時ジョブの JST 時刻表・ジッター定義（1ファイルで全体把握）
 ├── core/                    # フレームワーク基盤（Misskey / DB / 共通サービス）
 │   ├── gateway/             # Misskey REST API・Streaming WS 多重化・自動再接続・chatUser管理
 │   ├── router/              # 優先度ステージ型イベントルーター・返信公開範囲ポリシー
 │   ├── scheduler/           # JST Cron・ジッター付きインターバル・SQLite 永続タイマー
-│   ├── db/                  # SQLite 接続・Drizzle スキーマ・双方向マイグレータ
+│   ├── db/                  # SQLite 接続(node:sqlite)・DDL スキーマ・型付き Repository・双方向マイグレータ
+│   ├── config/              # 設定ローダー機構・環境変数パースヘルパー・Core 必須スキーマ
 │   ├── services/            # JstClock, MfmService, MorphService, RenderService, LlmService, CustomEmojiCatalog
 │   └── types/               # Module / Extension / ExtensionPoint インターフェース定義
 ├── builtin/                 # upstream 相当の標準25モジュール（拡張ポイント付きで最適化）
@@ -144,18 +145,18 @@ src/
 |---|---|---|
 | `memory.json` / `meta` | `kv_state` (`namespace='meta'`) | `lastWakingAt` 等 |
 | `memory.json` / `contexts` | `contexts` | `id`, `is_chat`, `note_id`, `user_id`, `module`, `key`, `data_json`, `expires_at` |
-| `memory.json` / `moduleData` | `kv_state` (`namespace=module`) ＋ `ignored_keywords` | `module='keyword'` の `data.ignored` のみ `ignored_keywords` へ分離正規化 |
-| `memory.json` / `friends` | `friends` | 固定列（`user_id` PK, `name`, `love`, `reversi_strength`, `per_modules_data_json`, `user_cache_json`）＋ 未知フィールド用 `extra_json` |
+| `memory.json` / `moduleData` | `kv_state` (`namespace='moduleData'`, `key=module`) ＋ `ignored_keywords` | `module='keyword'` の `data.ignored` のみ `ignored_keywords` へ分離正規化 |
+| `memory.json` / `friends` | `friends` | 固定列（`user_id` PK, `name`, `love`, `reversi_strength`, `married`, `per_modules_data_json`, `user_cache_json`）＋ 未知フィールド用 `extra_json` |
 | `memory.json` / `reminds` | `reminders` | `notify_at` にインデックス |
 | `memory.json` / `timers` | `timers` | `fire_at` にインデックス |
 | `memory.json` / `guessingGame` | `game_sessions` (`game_type='guessing'`) | 進行中・終了済みセッション |
 | `memory.json` / `kazutori` | `game_sessions` (`game_type='kazutori'`) | 投票・リマインド済みフラグ含む |
-| `memory.json` / `lastEmoji` | `kv_state` (`namespace='check-custom-emojis'`) | 最後に通知した絵文字 ID |
+| `memory.json` / `lastEmoji` | `kv_state` (`namespace='lastEmoji'`, `key='root'`) | 最後に通知した絵文字 ID(コレクション先頭1件を移行) |
 | `memory.json` / `aichatHist` | `aichat_histories` | `post_id` PK、`created_at` インデックス |
 | `memory.json` / `_keyword_learnedKeywords` | `learned_keywords` | `keyword` UNIQUE、`normalized_key` / `learned_at` インデックス、`refreshed_at` |
-| `memory.json` / `_keyword_learnedAdjectives` | `learned_adjectives` | `word` UNIQUE、`stem`, `kind`, `learned_at` |
-| `memory.json` / `_keyword_trend`（旧） | *(残存時のみ合算移行)* | 現行の自動移行と同等処理 |
-| `data/trend.json` | `trend_buckets` + `kv_state` (`lastNoteId`) | PK(`period`, `normalized_key`)。23時スナップショット＆失敗時ロールバックをトランザクション実行 |
+| `memory.json` / `_keyword_learnedAdjectives` | `learned_adjectives` | `keyword` UNIQUE、`learned_at` インデックス(`stem`/`kind` は NULL 許容) |
+| `memory.json` / `_keyword_trend`（旧） | *(移行フォールバック)* | `trend.json` が無い場合のみ先頭1件を移行(`trend.json` がある場合は無視し合算しない) |
+| `data/trend.json` | `trend_buckets` + `kv_state` (`namespace='trend'`, `key='lastNoteId'` / `'seenNoteIds'`) | PK(`period`, `normalized_key`)。日/週/月の `counts`/`variants`、`seenNoteIds`、`lastNoteId` を全項目往復移行 |
 
 - **双方向マイグレータ**: `migrate-from-legacy`（JSON → SQLite）と `export-to-legacy`（SQLite → JSON）を対で実装し、Milestone 4 で往復検証（JSON → SQLite → JSON → 旧版起動）を必須化する。
 
@@ -184,7 +185,7 @@ src/
 ## 8. マイルストーン計画
 
 - **Milestone 0（完了目標：本フェーズ）**: `v2` ブランチ作成、本設計書（`docs/v2-architecture.md`）確定、`v2` 用 `CLAUDE.md` 更新。
-- **Milestone 1（Phase A-1: `core/` 基盤）**: TS Strict 構成、SQLite＋双方向マイグレータ、Misskey Gateway、優先度ルーター、統合スケジューラ、`JstClock`、`MfmService`、`@napi-rs/canvas`、`worker_threads`、`node:lts-slim` ロックファイル検証。
-- **Milestone 2（Phase A-2: `builtin/` 標準25モジュール → `v2-base` 記録）**: 拡張ポイント付きで標準25モジュールを実装し、単体テスト＋Docker 起動確認後に `v2-base` を記録。
+- **Milestone 1（Phase A-1: `core/` 基盤）**: TS Strict 構成(`tsconfig.v2.json`)、CI ゲート追加、設定ローダー＋`src/v2-config.ts` 骨格、SQLite(`node:sqlite`)＋双方向マイグレータ、Misskey Gateway、優先度ルーター＋`src/routing.ts` 骨格、統合スケジューラ＋`src/schedule.ts` 骨格、`JstClock`、`MfmService`、`MorphService`、`RenderService`(`@napi-rs/canvas`)、`LlmService`、`CustomEmojiCatalog`、`node:lts-slim` ロックファイル検証。詳細設計は [docs/v2-milestone1-design.md](v2-milestone1-design.md)。
+- **Milestone 2（Phase A-2: `builtin/` 標準25モジュール → `v2-base` 記録）**: 拡張ポイント付きで標準25モジュール（`reversi` の `worker_threads` 思考エンジン含む）を実装し、`src/routing.ts`・`src/schedule.ts` へ登録。単体テスト＋Docker 起動確認後に `v2-base` を記録。
 - **Milestone 3（Phase B: `extensions/` 独自拡張の搭載）**: 現行 `test/*.test.mjs`（42本）の仕様を先行移植しつつ、①語句・Sudachi・トレンド → ②LLM・絵文字・独り言・`know` → ③トーク・あだ名・リマインダー・ゲーム拡張の順で搭載し全テスト通過。
 - **Milestone 4（実環境結合試験 → 本番切替）**: 本番同等 Misskey コンテナ＋実データコピーでの結合試験・往復マイグレーション検証・画像目視比較 → `legacy-v1` 退避 → `custom` へ反映。
