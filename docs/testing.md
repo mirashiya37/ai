@@ -18,9 +18,17 @@
 
 ## 実行
 
+### 現行コードのテスト
 ```sh
 (npm run build || true) && node --test 'test/*.test.mjs'
 ```
+
+### v2 基盤のビルドとテスト(Milestone 1 以降)
+```sh
+npm run build:v2 && npm run test:v2
+```
+
+- `npm run build:v2` は `tsconfig.v2.json` で型エラー 0 件を必須として `built-v2/` へ出力する。`npm run test:v2` は `test/v2/*.test.mjs` を実行する(CI でも実行される)。
 
 - `npm run build` は upstream の型エラーにより終了コード 2 で終わるため、`|| true` を挟むか別行で実行する。
 

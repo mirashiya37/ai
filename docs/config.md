@@ -1,8 +1,8 @@
-# 設定(`config.json`)
+# 設定(`.env` / `config.json`)
 
-`config.json` は、リポジトリ(Docker ならスタック)のルートに置く。Git 管理外で、イメージにも入れない。
-書き方の見本は `example.json`、各項目の型は `src/config.ts`。**変えたら、Bot を再起動する**
-(Docker は `docker compose up -d --force-recreate`。`restart` では反映されないことがある)。
+- **v2 以降(Milestone 1 以降)**: 環境変数(`.env`)を正とし、`config.json` は存在する場合のみ移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値)。見本は [.env.example](../.env.example)。配列4項目はカンマ区切り文字列で指定する。空文字の環境変数は未設定として扱う。
+- **現行 `custom` 系**: `config.json` はリポジトリ(Docker ならスタック)のルートに置く。Git 管理外で、イメージにも入れない。書き方の見本は `example.json`、各項目の型は `src/config.ts`。**変えたら、Bot を再起動する**
+  (Docker は `docker compose up -d --force-recreate`。`restart` では反映されないことがある)。
 
 真偽値と数値は二重引用符を付けずに書く(`true` / `false`、`0.6` など。`aichatRandomTalkProbability`・`aichatRandomTalkIntervalMinutes` のみ文字列でもよい)。
 ドキュメントやコミットには、実際の値(接続先、ユーザー名、トークンなど)を書かない。
@@ -15,7 +15,7 @@
 | `i` | (必須) | 藍として動かすアカウントのアクセストークン。秘密の値 |
 | `master` | なし | マスターのユーザー名(このサーバーのユーザー)。管理コマンド、日次レポート、マスターのあだ名で使う。無ければ、これらは使わない |
 | `serverName` | `このサーバー` | カスタム絵文字チェックの投稿に書く、サーバーの呼び名 |
-| `memoryDir` | `.`(ルート) | 記憶(`memory.json`)の保存先。Docker では `data` にする(書き込めるのは `data/` だけ) |
+| `memoryDir` (`AI_DATA_DIR`) | `data` (v2) / `.` (現行) | 記憶(`ai.db` / `memory.json`)の保存先。Docker では `data` にする(書き込めるのは `data/` だけ)。v2 では既定値を `data` に変更 |
 
 ## 機能の入り切り
 
@@ -79,6 +79,33 @@
 
 `masterNickname…` と `masterRename…` の多くは、マスターがチャットの `/nickname` コマンドで変えられる。コマンドで変えた値は、`config.json` より優先する
 (`/nickname reset` で、`config.json` の値に戻る)。詳しくは [nickname.md](nickname.md) の「マスターのあだ名」。
+
+## v2 環境変数(`.env`)との対応一覧
+
+v2 では以下の環境変数が `config.json` より優先されます(全37項目、見本は [.env.example](../.env.example))。
+
+| 環境変数 | `config.json` キー | 環境変数 | `config.json` キー |
+|---|---|---|---|
+| `AI_HOST` | `host` | `AI_AICHAT_LOCAL_ONLY` | `aichatLocalOnly` |
+| `AI_TOKEN` | `i` | `AI_AICHAT_RANDOM_TALK_ENABLED` | `aichatRandomTalkEnabled` |
+| `AI_MASTER` | `master` | `AI_AICHAT_RANDOM_TALK_PROBABILITY` | `aichatRandomTalkProbability` |
+| `AI_SERVER_NAME` | `serverName` | `AI_AICHAT_RANDOM_TALK_INTERVAL_MINUTES` | `aichatRandomTalkIntervalMinutes` |
+| `AI_DATA_DIR` | `memoryDir` | `AI_AICHAT_GROUNDING_ALWAYS` | `aichatGroundingWithGoogleSearchAlwaysEnabled` |
+| `AI_SUDACHI_CMD` | `sudachi` | `AI_NOTING_GEMINI_ENABLED` | `notingGeminiEnabled` |
+| `AI_NOTING_ENABLED` | `notingEnabled` | `AI_NOTING_GEMINI_RATE` | `notingGeminiRate` |
+| `AI_CHART_ENABLED` | `chartEnabled` | `AI_NOTING_GEMINI_PROMPT` | `notingGeminiPrompt` |
+| `AI_KEYWORD_ENABLED` | `keywordEnabled` | `AI_NOTING_GEMINI_PROMPT_FILE` | `notingGeminiPromptFile` |
+| `AI_REVERSI_ENABLED` | `reversiEnabled` | `AI_MASTER_NICKNAME_NAMES` | `masterNicknameNames` |
+| `AI_SERVER_MONITORING` | `serverMonitoring` | `AI_MASTER_NICKNAME_NOTIFY` | `masterNicknameNotify` |
+| `AI_CHECK_EMOJIS_ENABLED` | `checkEmojisEnabled` | `AI_MASTER_NICKNAME_VISIBILITY` | `masterNicknameMentionVisibility` |
+| `AI_KEYWORD_PROPER_RATE` | `keywordProperRate` | `AI_MASTER_NICKNAME_UPDATE_NAME` | `masterNicknameUpdateName` |
+| `AI_TREND_IGNORED_KEYWORDS` | `trendIgnoredKeywords` | `AI_MASTER_NICKNAME_PER_USER_DAILY` | `masterNicknamePerUserDaily` |
+| `AI_GEMINI_API_KEY` | `geminiProApiKey` | `AI_MASTER_NICKNAME_INTERVAL_MINUTES` | `masterNicknameIntervalMinutes` |
+| `AI_GEMINI_MODEL` | `geminiModel` | `AI_MASTER_RENAME_ENABLED` | `masterRenameEnabled` |
+| `AI_GEMINI_PRO_MODEL` | `geminiProModel` | `AI_MASTER_RENAME_MODE` | `masterRenameMode` |
+| `AI_GEMINI_CUSTOM_EMOJI_ENABLED` | `geminiCustomEmojiEnabled` | `AI_MASTER_RENAME_APPROVAL_MINUTES` | `masterRenameApprovalMinutes` |
+| `AI_GEMINI_CUSTOM_EMOJI_CATEGORIES` | `geminiCustomEmojiCategories` | `AI_PLAMO_API_KEY` | `pLaMoApiKey` |
+| `AI_GEMINI_CUSTOM_EMOJI_IGNORED_CATEGORIES` | `geminiCustomEmojiIgnoredCategories` | `AI_PROMPT` / `AI_PROMPT_FILE` | `prompt` / `promptFile` |
 
 ## 書き方の例(接続先などは仮の値)
 

@@ -71,7 +71,7 @@ src/
 
 ### 3.1 ランタイム・TypeScript 設定(`tsconfig.v2.json`)・CI
 - **ランタイム**: `Dockerfile` の `node:lts-slim` を最新 LTS ダイジェスト(Node 26 LTS、`sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e`)へ更新し、`@types/node` を最新(`26.6.12`)へ揃える。手元ホスト(Node 24 LTS)でも開発・テストできるよう `package.json` の `engines.node` は `>=24.0.0` とし、コンテナ・CI では最新 Node 26 LTS で検証する。
-- **TypeScript 最新化(`7.1.2`)**: 基本方針として最新安定版(`typescript@7.1.2`)を採用する。ただし移行期間中は既存 `npm run build`(`tspc` / `ts-patch`)との互換性を Step 1-1 冒頭で検証し、万一 `ts-patch` が TS 7 と非互換で既存テストを壊す場合は、共存期間のみ互換のある最新系で進め、Milestone 3 完了(`ts-patch` 撤廃)時に TS 7 最新へ切り上げる判断をユーザーへ報告する。
+- **TypeScript 最新化**: 既存 `tspc`(`ts-patch@3.3.0`)は `typescript@7.1.2` と非互換であることを Step 1-1 で確認したため、共存期間(Milestone 1〜3)は `ts-patch` 互換の **`typescript@5.9.3`** を使用し、Milestone 3 完了(`ts-patch` 撤廃)時に最新 **`7.x`** へ切り上げる。
 - **既存 `tsconfig.json` との分離**: 移行期間中、既存 `tsconfig.json` の `exclude` に `"src/core"`, `"src/builtin"`, `"src/extensions"`, `"src/routing.ts"`, `"src/schedule.ts"`, `"src/v2-config.ts"` を追加し、既存 `tspc` の型エラー件数と `built/` 出力に影響を与えない。
 - **`tsconfig.v2.json`**:
   - `target: "ES2024"`, `module: "NodeNext"`, `moduleResolution: "NodeNext"`, `outDir: "./built-v2"`
@@ -173,11 +173,11 @@ src/
 ## 4. 依存パッケージ変更とロックファイル方針
 
 - **追加・更新する依存(基本すべて最新安定版へ揃える)**:
-  - `typescript`: `7.1.2`(※既存 `tspc` 互換を Step 1-1 で確認)
-  - `zod`: `^4.6.7`
-  - `@napi-rs/canvas`: `^1.2.1`(Skia プリビルド・Cairo/Pango 非依存)
-  - `@types/node`: `^26.6.12`(最新 Node LTS 合わせ)
-  - `mfm-js`: `^0.29.0`、`ws`: `^8.23.4`(既存テスト全通過を確認しつつ最新化)
+  - `typescript`: `5.9.3`(共存期間中。Milestone 3 の `ts-patch` 撤廃時に `7.x` 最新へ切替)
+  - `zod`: `4.6.7`
+  - `@napi-rs/canvas`: `1.2.1`(Skia プリビルド・Cairo/Pango 非依存)
+  - `@types/node`: `26.6.12`(最新 Node LTS 合わせ)
+  - `mfm-js`: `0.29.0`、`ws`: `8.23.4`(既存テスト全通過を確認しつつ最新化)
 - **追加しないもの**: 外部 SQLite ドライバ(`node:sqlite` 標準利用)、ORM、`dotenv`。
 - **ロックファイル生成**: `node_modules` の無い一時ディレクトリに `package.json` と `.npmrc` を置き、`node:lts-slim` コンテナで `npm install --package-lock-only` → `npm ci` で `@napi-rs/canvas` の Linux バイナリ解決を検証。
 
@@ -187,7 +187,7 @@ src/
 
 ユーザー承認後、以下の4ステップで実装・単体テスト・クロスレビュー(`--archive`)を順に実施します。
 
-1. **Step 1-1**: 依存追加(`zod@^3.24`, `@napi-rs/canvas`, `@types/node`)・`package-lock.json` 更新・`tsconfig.v2.json`・既存 `tsconfig.json` の `exclude`・`.github/workflows/ci.yml` ゲート追加・`docs/testing.md` / `docs/config.md` / `.env.example` 更新・`src/core/types/`・`src/core/config/`・`src/v2-config.ts`・`src/core/services/jst-clock.ts` ＋ 単体テスト
+1. **Step 1-1**: 依存最新化(`zod@4.6.7`, `@napi-rs/canvas@1.2.1`, `@types/node@26.6.12`, `mfm-js@0.29.0`, `ws@8.23.4`, `typescript@5.9.3`)・`package-lock.json` 更新・`tsconfig.v2.json`・既存 `tsconfig.json` の `exclude`・`.github/workflows/ci.yml` ゲート追加・`docs/testing.md` / `docs/config.md` / `.env.example` 更新・`src/core/types/`・`src/core/config/`・`src/v2-config.ts`・`src/core/services/jst-clock.ts` ＋ 単体テスト
 2. **Step 1-2**: `src/core/db/`(SQLite 接続・全12テーブル DDL・全 Repository・双方向マイグレータ) ＋ 実 `lokijs` 往復マイグレーション単体テスト
 3. **Step 1-3**: `src/core/services/mfm-service.ts`・`src/core/router/`・`src/routing.ts`(骨格)・`src/core/scheduler/`・`src/schedule.ts`(骨格) ＋ 単体テスト
 4. **Step 1-4**: `src/core/gateway/`(`MisskeyClient`, `MisskeyStream`)・`src/core/services/`(`MorphService` ※実 Sudachi でフラッシュ検証、`RenderService`, `LlmService`, `CustomEmojiCatalog`) ＋ 単体テスト
