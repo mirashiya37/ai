@@ -150,14 +150,15 @@ src/
   - `STAGE 1..4`: 登録順に `mentionHook` を評価し、`true` または非 `null` の `HandlerResult` オブジェクトを返した時点で停止する(`false` / `undefined` の場合は次のモジュールへ進む。型定義上 `null` は戻り値に許さないが、実行時に `null` が返った場合も現行 `src/ai.ts` 互換で停止とする)。
   - **リアクション・待機互換**: 現行 `src/ai.ts` と同じ `reaction` 既定値(`'love'`、`null` でリアクションなし)、`immediate` フラグ(`false` 時は 1 秒待機後にリアクション)を維持する。
 - **Scheduler(`src/core/scheduler/scheduler.ts`)**:
-  - `registerDailyJob(id, { hour, retryLimit = 3, retryIntervalMs = 180_000, onRun })`:
+  - `registerDailyJob(id, { hour, retryLimit = 3, retryIntervalMs = 180_000, legacyKey?, onRun })`:
     - 現行 `chart` / `maze` / `check-custom-emojis` と同じ **「指定 `hour`(JST)の時間帯内かつ当日未実行なら実行。時間帯を過ぎてから再起動した場合はキャッチアップせず次回へ回す」** 方式を既定とする。
-    - **旧日付キーとの切替日互換**: 現行 `moduleData.*.lastPosted` は 0 始まり月の `` `${y}-${month0}-${d}` `` 形式のため、当日実行済み判定では新形式 `YYYY-MM-DD` に加えて旧形式 `` `${y}-${month0}-${d}` `` も実行済みとみなし、切替当日の重複投稿を防ぐ。
+    - **旧日付キーとの切替日互換**: v2 の実行記録(`kv_state('scheduler.daily', id)`)は新形式 `YYYY-MM-DD` のみと比較し、`legacyKey: { module, field }` 指定時のみ旧 `moduleData.<module>.data.<field>` を旧形式 `` `${y}-${month0}-${d}` `` と比較する(10月12日と11月12日の形式衝突を防ぐ)。
     - 失敗時は `retryIntervalMs`(既定3分)おきに最大 `retryLimit` 回再試行し、失敗カウントは `(id, jstDateKey)` 単位で管理(日付が変わればリセット)。
-  - `registerIntervalJob(id, { minMs, maxMs, onRun })`: 固定またはジッター付き(`minMs === maxMs` で固定)。
-  - `schedulePersistentTimer(module, delayMs, payload, { skipIfExpiredMs? })`:
+  - `registerIntervalJob(id, { minMs, maxMs, runImmediately?, rng?, onRun })`: 固定またはジッター付き(`minMs === maxMs` で固定)。
+  - `schedulePersistentTimer(module, delayMs, payload, { id?, skipIfExpiredMs? })`:
     - `timers` テーブルへ永続化し、1秒ティックで `fire_at <= now` を発火。
     - 起動時にすでに期限超過しているタイマーは、`skipIfExpiredMs` が未指定なら即時発火、指定されていて `now - fire_at > skipIfExpiredMs` なら発火せず破棄(アンケート・数取りの遅れたリマインド防止)。
+    - コールバック未登録のモジュールのタイマーは削除せず保持する(警告ログは1モジュール1回のみ)。`exportToLegacy` 時は `__v2Timer` ラッパーを外して生の `payload` を v1 互換で書き戻す(`skipIfExpiredMs` は v1 側に無いため仕様上省略される)。
 - **MfmService(`src/core/services/mfm-service.ts`)**:
   - `neutralizeMfm(text)`: **現行 `src/utils/neutralize-mfm.ts` の正規表現ベースの全角変換ロジックをそのまま引き継ぐ**(挙動変更リスクを避けるため `mfm-js` 化しない)。タグ付きテンプレート `` mfm`...${userText}...` `` も内部でこれを使う。
   - `stripMfm(text)`: 現行 `src/modules/keyword/strip-mfm.ts` の `mfm-js` ベースロジックを引き継ぐ。

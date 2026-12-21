@@ -730,14 +730,22 @@ export function exportToLegacy(db: AiDatabase): ExportToLegacyResult {
 		remindsCol.insert(doc);
 	}
 
-	// 6. timers
+	// 6. timers (v2 の __v2Timer ラッパーがあれば生の payload を取り出して v1 互換で書き戻す)
 	for (const t of repos.timers.listAll()) {
+		let rawData = t.payload;
+		if (
+			isPlainRecord(rawData) &&
+			rawData.__v2Timer === true &&
+			Object.prototype.hasOwnProperty.call(rawData, 'payload')
+		) {
+			rawData = rawData.payload;
+		}
 		timersCol.insert({
 			id: t.id,
 			module: t.module,
 			insertedAt: t.createdAt,
 			delay: t.fireAt - t.createdAt,
-			data: t.payload,
+			data: rawData,
 		});
 	}
 

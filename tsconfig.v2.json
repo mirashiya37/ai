@@ -29,7 +29,9 @@
 	},
 	"include": [
 		"src/core/**/*",
-		"src/v2-config.ts"
+		"src/v2-config.ts",
+		"src/routing.ts",
+		"src/schedule.ts"
 	],
 	"exclude": [
 		"node_modules",

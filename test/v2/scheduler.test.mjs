@@ -1,0 +1,214 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import {
+	createRepositories,
+	exportToLegacy,
+	FakeJstClock,
+	openDatabase,
+	Scheduler,
+} from '../../built-v2/core/index.js';
+import { V2_DAILY_SCHEDULES, V2_INTERVAL_SCHEDULES } from '../../built-v2/schedule.js';
+
+const require = createRequire(import.meta.url);
+const Loki = require('lokijs');
+
+test('Scheduler: 日次ジョブは指定 JST 時間帯のみ実行し、旧日付キーでも切替当日の重複投稿を防ぐ', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { kv, timers } = createRepositories(db);
+		// 2026-12-21 21:59:00 JST
+		const clock = new FakeJstClock(Date.parse('2026-12-21T21:59:00+09:00'));
+		const scheduler = new Scheduler({ clock, kv, timers });
+
+		let runs = 0;
+		scheduler.registerDailyJob('chart.daily', {
+			hour: 22,
+			legacyKey: { module: 'chart', field: 'lastPosted' },
+			onRun: () => {
+				runs++;
+			},
+		});
+
+		// 21時台は実行されない
+		await scheduler.tickDailyJobs();
+		assert.equal(runs, 0);
+
+		// 旧形式 lastPosted ('2026-11-21' = 2026年12月21日) が移行済みなら 22時台になってもスキップ
+		kv.set('moduleData', 'chart', { module: 'chart', data: { lastPosted: '2026-11-21' } });
+		clock.setMs(Date.parse('2026-12-21T22:05:00+09:00'));
+		await scheduler.tickDailyJobs();
+		assert.equal(runs, 0);
+
+		// 翌日の22時台に初めて実行され、同日の2回目はスキップ
+		clock.setMs(Date.parse('2026-12-22T22:01:00+09:00'));
+		await scheduler.tickDailyJobs();
+		assert.equal(runs, 1);
+		await scheduler.tickDailyJobs();
+		assert.equal(runs, 1);
+
+		// 時間帯(23時台)を過ぎてから翌日分はキャッチアップしない
+		clock.setMs(Date.parse('2026-12-23T23:00:00+09:00'));
+		await scheduler.tickDailyJobs();
+		assert.equal(runs, 1);
+	} finally {
+		db.close();
+	}
+});
+
+test('Scheduler: 日次ジョブ失敗時は retryIntervalMs 間隔で最大 retryLimit 回リトライし、翌日リセットする', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { kv, timers } = createRepositories(db);
+		const clock = new FakeJstClock(Date.parse('2026-12-21T23:00:00+09:00'));
+		const scheduler = new Scheduler({ clock, kv, timers });
+
+		let attempts = 0;
+		let shouldFail = true;
+		scheduler.registerDailyJob('trend.daily', {
+			hour: 23,
+			retryLimit: 2, // 初回 + リトライ2回 = 計3回
+			retryIntervalMs: 180_000,
+			onRun: () => {
+				attempts++;
+				if (shouldFail) throw new Error('network error');
+			},
+		});
+
+		await scheduler.tickDailyJobs(); // 1回目失敗
+		assert.equal(attempts, 1);
+
+		// 3分未満はリトライしない
+		clock.advanceMs(60_000);
+		await scheduler.tickDailyJobs();
+		assert.equal(attempts, 1);
+
+		// 3分後: 2回目失敗
+		clock.advanceMs(120_000);
+		await scheduler.tickDailyJobs();
+		assert.equal(attempts, 2);
+
+		// さらに3分後: 3回目失敗(上限到達)
+		clock.advanceMs(180_000);
+		await scheduler.tickDailyJobs();
+		assert.equal(attempts, 3);
+
+		// 上限到達後は同日中に再試行しない
+		clock.advanceMs(180_000);
+		await scheduler.tickDailyJobs();
+		assert.equal(attempts, 3);
+
+		// 翌日23時台にリセットされて成功
+		shouldFail = false;
+		clock.setMs(Date.parse('2026-12-22T23:00:00+09:00'));
+		await scheduler.tickDailyJobs();
+		assert.equal(attempts, 4);
+	} finally {
+		db.close();
+	}
+});
+
+test('Scheduler: 永続タイマーの発火・skipIfExpiredMs 破棄・キャンセル', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { kv, timers } = createRepositories(db);
+		const clock = new FakeJstClock(1_000_000);
+		const scheduler = new Scheduler({ clock, kv, timers });
+
+		const fired = [];
+		scheduler.registerTimeoutCallback('poll', (payload) => {
+			fired.push(payload);
+		});
+
+		// 通常タイマー
+		scheduler.schedulePersistentTimer('poll', 5_000, { name: 'normal' });
+		// 期限切れスキップ付きタイマー(2秒以上遅れたら破棄)
+		scheduler.schedulePersistentTimer('poll', 5_000, { name: 'skip-me' }, { skipIfExpiredMs: 2_000 });
+		// キャンセルするタイマー
+		const cancelId = scheduler.schedulePersistentTimer('poll', 5_000, { name: 'canceled' });
+		assert.equal(scheduler.cancelPersistentTimer(cancelId), true);
+
+		// 8秒後に発火チェック(fireAt から 3秒遅れ)
+		clock.advanceMs(8_000);
+		await scheduler.tickTimers();
+
+		assert.deepEqual(fired, [{ name: 'normal' }]);
+		// 2回目の tick では再発火しない
+		await scheduler.tickTimers();
+		assert.equal(fired.length, 1);
+	} finally {
+		db.close();
+	}
+});
+
+test('Scheduler: 10月12日(新形式 2026-10-12)の実行記録が11月12日(旧形式 2026-10-12)と衝突しない', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { kv, timers } = createRepositories(db);
+		const clock = new FakeJstClock(Date.parse('2026-10-12T22:00:00+09:00'));
+		const scheduler = new Scheduler({ clock, kv, timers });
+
+		let runs = 0;
+		scheduler.registerDailyJob('chart.daily', {
+			hour: 22,
+			legacyKey: { module: 'chart', field: 'lastPosted' },
+			onRun: () => {
+				runs++;
+			},
+		});
+
+		await scheduler.tickDailyJobs();
+		assert.equal(runs, 1);
+
+		// 1ヶ月後の 2026-11-12 (旧形式だと '2026-10-12') でもスキップされず実行される
+		clock.setMs(Date.parse('2026-11-12T22:00:00+09:00'));
+		await scheduler.tickDailyJobs();
+		assert.equal(runs, 2);
+	} finally {
+		db.close();
+	}
+});
+
+test('Scheduler: 永続タイマーを exportToLegacy すると __v2Timer がアンラップされ生 data になる & 未登録コールバックは保持される', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { kv, timers } = createRepositories(db);
+		const clock = new FakeJstClock(1_000_000);
+		const scheduler = new Scheduler({ clock, kv, timers });
+
+		scheduler.schedulePersistentTimer('poll', 5_000, { noteId: 'poll-1', kind: 'remind5m' }, { skipIfExpiredMs: 2_000 });
+
+		// 書き戻した memory.json を実 lokijs で読むと生の data になっている
+		const exported = exportToLegacy(db);
+		const reloaded = new Loki('check.json');
+		reloaded.loadJSON(exported.memoryJson);
+		const exportedTimers = reloaded.getCollection('timers').data;
+		assert.equal(exportedTimers.length, 1);
+		assert.deepEqual(exportedTimers[0].data, { noteId: 'poll-1', kind: 'remind5m' });
+
+		// コールバック未登録のまま期限を迎えてもタイマーは消えない
+		clock.advanceMs(5_500);
+		await scheduler.tickTimers();
+		assert.equal(timers.listAll().length, 1);
+
+		// 後からコールバックを登録すれば発火する
+		const fired = [];
+		scheduler.registerTimeoutCallback('poll', (p) => fired.push(p));
+		await scheduler.tickTimers();
+		assert.deepEqual(fired, [{ noteId: 'poll-1', kind: 'remind5m' }]);
+		assert.equal(timers.listAll().length, 0);
+	} finally {
+		db.close();
+	}
+});
+
+test('V2_DAILY_SCHEDULES / V2_INTERVAL_SCHEDULES: 時刻表が妥当な範囲で定義されている', () => {
+	assert.ok(V2_DAILY_SCHEDULES.length >= 5);
+	for (const s of V2_DAILY_SCHEDULES) {
+		assert.ok(Number.isInteger(s.hour) && s.hour >= 0 && s.hour <= 23);
+	}
+	assert.ok(V2_INTERVAL_SCHEDULES.length >= 4);
+	for (const s of V2_INTERVAL_SCHEDULES) {
+		assert.ok(s.minMs > 0 && s.maxMs >= s.minMs);
+	}
+});
