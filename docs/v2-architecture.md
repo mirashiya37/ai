@@ -25,7 +25,7 @@
 | レイヤー | 採用技術 | 採用理由・注意点 |
 |---|---|---|
 | **言語・ランタイム** | TypeScript 5.x (`strict: true`) / `node:lts-slim`(ダイジェスト固定、Node.js 22+ LTS・ESM) | Misskey 公式 `mfm-js` 100% 互換、標準 `fetch` / `FormData` / `crypto.randomUUID` / `node:test` 活用 |
-| **設定管理** | `zod` | `config.json` の起動時スキーマ検証・デフォルト値補完・型推論を一元化（既存 `config.json` と後方互換） |
+| **設定管理** | `zod`（`.env` 環境変数優先＋`config.json` フォールバック） | Docker Compose 運用向けに環境変数(`.env`)を正とし、既存 `config.json` も存在すれば移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値)。起動時スキーマ検証・型推論を一元化し、`.env.example` を提供する |
 | **永続化（DB）** | SQLite (WAL モード) + `drizzle-orm` (`data/ai.db`) | 1秒ごとの全量 JSON ダンプを廃止。`better-sqlite3` 採用時は `allowScripts` 維持、`node:sqlite` が LTS で安定版ならネイティブビルド・`allowScripts` も廃止可 |
 | **形態素解析** | Sudachi (`SudachiDict full`) 常駐プロセス | `MorphAnalyzer` インターフェース配下に隠蔽。排他キュー＋EOS フレーミング＋大容量非ブロッキング収集＋自動再起動（脱 Python の `sudachi.rs` CLI 常駐を第一候補、ビルド負荷次第で `sudachipy` 常駐も選択可） |
 | **画像生成** | `@napi-rs/canvas` (Skia) | Cairo/Pango 等の OS 共有ライブラリを廃止。`GlobalFonts.registerFromPath('./font.ttf', ...)` を使用し、Phase A-2 / B で旧画像と視覚比較する |
@@ -39,7 +39,7 @@
 ```text
 src/
 ├── index.ts                 # エントリポイント（DI 組立・起動）
-├── config.ts                # Zod による config.json スキーマ定義
+├── config.ts                # Zod による環境変数(.env) / config.json 統合スキーマ定義
 ├── routing.ts               # 全モジュールの優先度ステージ定義（1ファイルで全体把握）
 ├── schedule.ts              # 全定時ジョブの JST 時刻表・ジッター定義（1ファイルで全体把握）
 ├── core/                    # フレームワーク基盤（Misskey / DB / 共通サービス）
@@ -158,6 +158,15 @@ src/
 | `data/trend.json` | `trend_buckets` + `kv_state` (`lastNoteId`) | PK(`period`, `normalized_key`)。23時スナップショット＆失敗時ロールバックをトランザクション実行 |
 
 - **双方向マイグレータ**: `migrate-from-legacy`（JSON → SQLite）と `export-to-legacy`（SQLite → JSON）を対で実装し、Milestone 4 で往復検証（JSON → SQLite → JSON → 旧版起動）を必須化する。
+
+---
+
+### 設定管理仕様（`.env` 優先・`config.json` フォールバック）
+
+- **優先順位**: 環境変数（Docker Compose の `env_file: .env` / `environment`） ＞ `config.json`（存在する場合のみ読み込み） ＞ 既定値。
+- **Docker Compose 運用**: `config.json` マウント不要で `.env` のみで起動可能とする。リポジトリにはプレースホルダー入りの `.env.example` を配置する（実環境の `.env` は `.gitignore` 済み）。
+- **環境変数命名規則**: 接頭辞 `AI_` のアッパースネークケース（例: `AI_HOST`, `AI_TOKEN`, `AI_MASTER`, `AI_DATA_DIR`, `AI_KEYWORD_ENABLED`, `AI_GEMINI_API_KEY`, `AI_PROMPT_FILE` 等）。
+- **配列項目のパース**: 文字列配列の4項目（`trendIgnoredKeywords`, `geminiCustomEmojiCategories`, `geminiCustomEmojiIgnoredCategories`, `masterNicknameNames`）は、環境変数ではカンマ区切り文字列（前後空白トリム・空要素除外）として Zod でパースする。
 
 ---
 
