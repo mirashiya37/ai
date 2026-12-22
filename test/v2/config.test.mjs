@@ -8,8 +8,8 @@ import {
 	CORE_ENV_MAP,
 	coreConfigBaseSchema,
 	loadMergedConfig,
-} from '../../built-v2/core/index.js';
-import { loadV2Config, V2_ENV_MAP } from '../../built-v2/v2-config.js';
+} from '../../built/core/index.js';
+import { loadV2Config, V2_ENV_MAP } from '../../built/config.js';
 
 function makeTempDir() {
 	return fs.mkdtempSync(path.join(os.tmpdir(), 'ai-v2-config-test-'));

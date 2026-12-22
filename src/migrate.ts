@@ -340,7 +340,9 @@ export function parseMigrateArgs(argv: readonly string[]): ParsedMigrateArgs {
 function isDirectEntry(): boolean {
 	if (typeof process.argv[1] !== 'string') return false;
 	try {
-		return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href;
+		const raw = path.resolve(process.argv[1]);
+		const target = !fs.existsSync(raw) && fs.existsSync(`${raw}.js`) ? `${raw}.js` : raw;
+		return import.meta.url === pathToFileURL(fs.realpathSync(target)).href;
 	} catch {
 		return false;
 	}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { builtinSerifs } from '../../built-v2/builtin/serifs.js';
-import { extSerifs } from '../../built-v2/extensions/serifs-ext.js';
+import { builtinSerifs } from '../../built/builtin/serifs.js';
+import { extSerifs } from '../../built/extensions/serifs-ext.js';
 
 function allSerifs(value, key = '') {
 	if (value == null) return [];

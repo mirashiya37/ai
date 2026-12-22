@@ -12,16 +12,16 @@ import {
 	MisskeyStream,
 	openDatabase,
 	Scheduler,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/runtime/index.js';
-import { createCoreModule } from '../../built-v2/builtin/modules/core/index.js';
-import { createPingModule } from '../../built-v2/builtin/modules/ping/index.js';
-import { createDiceModule } from '../../built-v2/builtin/modules/dice/index.js';
-import { createEmojiModule } from '../../built-v2/builtin/modules/emoji/index.js';
-import { createFollowModule } from '../../built-v2/builtin/modules/follow/index.js';
-import { createWelcomeModule } from '../../built-v2/builtin/modules/welcome/index.js';
-import { createServerModule } from '../../built-v2/builtin/modules/server/index.js';
-import { createSleepReportModule } from '../../built-v2/builtin/modules/sleep-report/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/runtime/index.js';
+import { createCoreModule } from '../../built/builtin/modules/core/index.js';
+import { createPingModule } from '../../built/builtin/modules/ping/index.js';
+import { createDiceModule } from '../../built/builtin/modules/dice/index.js';
+import { createEmojiModule } from '../../built/builtin/modules/emoji/index.js';
+import { createFollowModule } from '../../built/builtin/modules/follow/index.js';
+import { createWelcomeModule } from '../../built/builtin/modules/welcome/index.js';
+import { createServerModule } from '../../built/builtin/modules/server/index.js';
+import { createSleepReportModule } from '../../built/builtin/modules/sleep-report/index.js';
 
 function createHarness(options = {}) {
 	const db = openDatabase({ filePath: ':memory:' });

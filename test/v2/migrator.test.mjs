@@ -7,7 +7,7 @@ import {
 	LegacyMigrationAlreadyRanError,
 	migrateFromLegacy,
 	openDatabase,
-} from '../../built-v2/core/index.js';
+} from '../../built/core/index.js';
 
 const require = createRequire(import.meta.url);
 const Loki = require('lokijs');

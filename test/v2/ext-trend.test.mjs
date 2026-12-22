@@ -9,8 +9,8 @@ import {
 	MisskeyStream,
 	Scheduler,
 	EventRouter,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/index.js';
 import {
 	countTrendNotes,
 	computeTrendEntries,
@@ -19,7 +19,7 @@ import {
 	renderRanking,
 	runTrendRankingPost,
 	createTrendModule,
-} from '../../built-v2/extensions/trend/index.js';
+} from '../../built/extensions/trend/index.js';
 
 function createFakeWsFactory() {
 	const factory = () => {

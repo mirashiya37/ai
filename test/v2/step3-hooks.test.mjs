@@ -13,13 +13,13 @@ import {
 	MisskeyStream,
 	openDatabase,
 	Scheduler,
-} from '../../built-v2/core/index.js';
-import { AiRuntime, startKazutoriGame } from '../../built-v2/builtin/index.js';
-import { createTalkModule } from '../../built-v2/builtin/modules/talk/index.js';
-import { createKeywordModule } from '../../built-v2/builtin/modules/keyword/index.js';
-import { createAiChatModule } from '../../built-v2/builtin/modules/aichat/index.js';
-import { createPollModule } from '../../built-v2/builtin/modules/poll/index.js';
-import { createKazutoriModule } from '../../built-v2/builtin/modules/kazutori/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime, startKazutoriGame } from '../../built/builtin/index.js';
+import { createTalkModule } from '../../built/builtin/modules/talk/index.js';
+import { createKeywordModule } from '../../built/builtin/modules/keyword/index.js';
+import { createAiChatModule } from '../../built/builtin/modules/aichat/index.js';
+import { createPollModule } from '../../built/builtin/modules/poll/index.js';
+import { createKazutoriModule } from '../../built/builtin/modules/kazutori/index.js';
 
 test('KeywordsRepository: listKeywordsLearnedAfter / deleteKeywordsOlderThan(refreshed_at考慮) / deleteAdjectivesOlderThan', () => {
 	const db = openDatabase({ filePath: ':memory:' });

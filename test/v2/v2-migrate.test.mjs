@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { openDatabase, createRepositories } from '../../built-v2/core/index.js';
+import { openDatabase, createRepositories } from '../../built/core/index.js';
 import {
 	autoMigrateOnBoot,
 	isDatabaseEffectivelyEmpty,
 	parseMigrateArgs,
 	runMigrateExport,
 	runMigrateImport,
-} from '../../built-v2/v2-migrate.js';
+} from '../../built/migrate.js';
 
 function createSampleLegacyFiles(dir) {
 	const memoryJson = JSON.stringify({

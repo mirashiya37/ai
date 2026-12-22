@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import {
 	openDatabase,
 	createRepositories,
@@ -10,10 +14,10 @@ import {
 	MisskeyStream,
 	Scheduler,
 	EventRouter,
-} from '../../built-v2/core/index.js';
-import { AiRuntime, createBuiltinModules } from '../../built-v2/builtin/index.js';
-import { createExtensions } from '../../built-v2/extensions/index.js';
-import { V2_ROUTING_MANIFEST } from '../../built-v2/routing.js';
+} from '../../built/core/index.js';
+import { AiRuntime, createBuiltinModules } from '../../built/builtin/index.js';
+import { createExtensions } from '../../built/extensions/index.js';
+import { V2_ROUTING_MANIFEST } from '../../built/routing.js';
 
 function createFakeWsFactory() {
 	const sockets = [];
@@ -201,5 +205,48 @@ test('v2 フル構成結合: 全28モジュールが V2_ROUTING_MANIFEST と1対
 	} finally {
 		await runtime.stop();
 		db.close();
+	}
+});
+
+test('エントリポイント起動: node ./built・node ./built/index.js・node ./built/migrate が直接実行経路に到達する', () => {
+	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-entry-test-'));
+	const builtDir = path.resolve(process.cwd(), 'built');
+	try {
+		for (const entryArg of [builtDir, path.join(builtDir, 'index.js'), path.join(builtDir, 'index')]) {
+			let status = 0;
+			let output = '';
+			try {
+				execFileSync(process.execPath, [entryArg], {
+					cwd: tmpDir,
+					env: { PATH: process.env.PATH ?? '' },
+					encoding: 'utf8',
+					stdio: ['ignore', 'pipe', 'pipe'],
+				});
+			} catch (err) {
+				status = err.status ?? -1;
+				output = `${err.stdout ?? ''}\n${err.stderr ?? ''}`;
+			}
+			assert.equal(status, 1, `${entryArg} should reach bootV2 and exit 1 on missing config`);
+			assert.match(output, /Fatal boot error/, `${entryArg} should log Fatal boot error`);
+		}
+
+		// migrate CLI も拡張子省略で直接実行経路に到達する
+		let migrateStatus = 0;
+		let migrateOutput = '';
+		try {
+			execFileSync(process.execPath, [path.join(builtDir, 'migrate')], {
+				cwd: tmpDir,
+				env: { PATH: process.env.PATH ?? '' },
+				encoding: 'utf8',
+				stdio: ['ignore', 'pipe', 'pipe'],
+			});
+		} catch (err) {
+			migrateStatus = err.status ?? -1;
+			migrateOutput = `${err.stdout ?? ''}\n${err.stderr ?? ''}`;
+		}
+		assert.equal(migrateStatus, 1);
+		assert.match(migrateOutput, /Usage:/);
+	} finally {
+		fs.rmSync(tmpDir, { recursive: true, force: true });
 	}
 });

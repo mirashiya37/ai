@@ -1,110 +1,200 @@
-// AiOS bootstrapper
-
-import process from 'node:process';
-import chalk from 'chalk';
-import got from 'got';
-import promiseRetry from 'promise-retry';
-
-import 藍 from './ai.js';
-import config from './config.js';
-import _log from './utils/log.js';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+	createMfmService,
+	createRenderService,
+	createRepositories,
+	CustomEmojiCatalogService,
+	EventRouter,
+	LlmService,
+	MisskeyClient,
+	MisskeyStream,
+	openDatabase,
+	Scheduler,
+	SudachiMorphService,
+	SystemJstClock,
+	type RawMisskeyEmoji,
+	type User,
+} from './core/index.js';
+import { AiRuntime, createBuiltinModules, type ExtensionPoints } from './builtin/index.js';
+import { createExtensions, type ExtensionsConfig } from './extensions/index.js';
+import { V2_BASE_ROUTING_MANIFEST, V2_ROUTING_MANIFEST, type RoutingManifest } from './routing.js';
+import { loadV2Config, type V2Config } from './config.js';
+import { autoMigrateOnBoot } from './migrate.js';
 import pkg from '../package.json' with { type: 'json' };
 
-import CoreModule from './modules/core/index.js';
-import TalkModule from './modules/talk/index.js';
-import BirthdayModule from './modules/birthday/index.js';
-import ReversiModule from './modules/reversi/index.js';
-import PingModule from './modules/ping/index.js';
-import EmojiModule from './modules/emoji/index.js';
-import EmojiReactModule from './modules/emoji-react/index.js';
-import FortuneModule from './modules/fortune/index.js';
-import GuessingGameModule from './modules/guessing-game/index.js';
-import KazutoriModule from './modules/kazutori/index.js';
-import KeywordModule from './modules/keyword/index.js';
-import WelcomeModule from './modules/welcome/index.js';
-import TimerModule from './modules/timer/index.js';
-import DiceModule from './modules/dice/index.js';
-import ServerModule from './modules/server/index.js';
-import FollowModule from './modules/follow/index.js';
-import ValentineModule from './modules/valentine/index.js';
-import MazeModule from './modules/maze/index.js';
-import ChartModule from './modules/chart/index.js';
-import TrendModule from './modules/trend/index.js';
-import SleepReportModule from './modules/sleep-report/index.js';
-import NotingModule from './modules/noting/index.js';
-import PollModule from './modules/poll/index.js';
-import ReminderModule from './modules/reminder/index.js';
-import CheckCustomEmojisModule from './modules/check-custom-emojis/index.js';
-import AiChatModule from './modules/aichat/index.js';
-import MasterNicknameModule from './modules/master-nickname/index.js';
-import KnowModule from './modules/know/index.js';
+// 構成ルートで src/config.ts のスキーマ型と ExtensionsConfig の代入互換をコンパイル時検証する
+type AssertTrue<T extends true> = T;
+type _AssertExtensionsConfigCompat = AssertTrue<V2Config extends ExtensionsConfig ? true : false>;
+void (undefined as unknown as _AssertExtensionsConfigCompat);
 
-console.log('   __    ____  _____  ___ ');
-console.log('  /__\\  (_  _)(  _  )/ __)');
-console.log(' /(__)\\  _)(_  )(_)( \\__ \\');
-console.log('(__)(__)(____)(_____)(___/\n');
-
-function log(msg: string): void {
-	_log(`[Boot]: ${msg}`);
+export interface BootV2Options {
+	/** true の場合は独自拡張を読み込まず v2-base(25モジュール)として起動する */
+	readonly baseOnly?: boolean | undefined;
+	readonly extensions?: ExtensionPoints | undefined;
+	readonly manifest?: RoutingManifest | undefined;
 }
 
-log(chalk.bold(`Ai v${pkg._v}`));
+function logLine(msg: string): void {
+	const ts = new Date().toISOString();
+	console.log(`[${ts}] [AiOS-v2] ${msg}`);
+}
 
-process.on('uncaughtException', err => {
+/**
+ * AiOS v2-base 起動エントリ。
+ * 設定読み込み -> SQLite オープン -> /i 取得 -> DI 組立 -> AiRuntime 起動。
+ */
+export async function bootV2(options: BootV2Options = {}): Promise<AiRuntime> {
+	const config = loadV2Config({ logger: logLine });
+	const dbPath = path.resolve(config.memoryDir, 'ai.db');
+	logLine(`Opening SQLite database at ${dbPath}...`);
+
+	const db = openDatabase({ filePath: dbPath });
+	let runtime: AiRuntime | null = null;
 	try {
-		console.error(`Uncaught exception: ${err.message}`);
-		console.dir(err, { colors: true, depth: 2 });
-	} catch { }
-});
+		autoMigrateOnBoot(db, { dataDir: config.memoryDir, logger: logLine });
 
-promiseRetry(retry => {
-	log(`Account fetching... ${chalk.gray(config.host)}`);
+		const repos = createRepositories(db);
+		const clock = new SystemJstClock();
+		const client = new MisskeyClient({ apiUrl: config.apiUrl, token: config.i });
 
-	// アカウントをフェッチ
-	return got.post(`${config.apiUrl}/i`, {
-		json: {
-			i: config.i
+		logLine('Fetching bot account info (/api/i)...');
+		const account = await client.apiWithRetry<User>('i', {});
+		logLine(`Signed in as @${account.username} (id=${account.id})`);
+
+		const stream = new MisskeyStream({
+			wsUrl: config.wsUrl,
+			token: config.i,
+			logger: logLine,
+		});
+
+		const router = new EventRouter({
+			contexts: repos.contexts,
+			selfUserId: account.id,
+			onReact: async (noteId, reaction) => {
+				await client.api('notes/reactions/create', { noteId, reaction });
+			},
+			logger: logLine,
+		});
+
+		const scheduler = new Scheduler({
+			clock,
+			kv: repos.kv,
+			timers: repos.timers,
+			logger: logLine,
+		});
+
+		const morph = new SudachiMorphService({ command: config.sudachi, logger: logLine });
+		const render = createRenderService({ fontPath: './font.ttf' });
+		const llm = new LlmService();
+		const emojiCatalog = new CustomEmojiCatalogService({
+			fetchEmojis: async () => {
+				const res = await client.api<{ emojis?: RawMisskeyEmoji[] }>('emojis', {});
+				return Array.isArray(res?.emojis) ? res.emojis : [];
+			},
+			clock,
+			logger: logLine,
+		});
+		const mfm = createMfmService();
+
+		const baseOnly = options.baseOnly ?? config.v2BaseOnly;
+		const bundle = baseOnly
+			? null
+			: createExtensions(config, { serverName: config.serverName });
+
+		runtime = new AiRuntime({
+			account,
+			version: baseOnly ? `${pkg._v}-v2-base` : `${pkg._v}-v2`,
+			config,
+			client,
+			stream,
+			db,
+			repos,
+			router,
+			scheduler,
+			clock,
+			mfm,
+			morph,
+			render,
+			llm,
+			emojiCatalog,
+			extensions: options.extensions ?? bundle?.points,
+			logger: logLine,
+			// docker stop 既定猶予(10秒)内に onStop・stream.close()・db.close() まで完了させるためドレイン上限を 7 秒に設定
+			drainTimeoutMs: 7_000,
+		});
+
+		const modules = bundle ? [...createBuiltinModules(), ...bundle.modules] : createBuiltinModules();
+		runtime.registerModules(modules);
+		runtime.start(options.manifest ?? (baseOnly ? V2_BASE_ROUTING_MANIFEST : V2_ROUTING_MANIFEST));
+		return runtime;
+	} catch (err) {
+		if (runtime) {
+			await runtime.stop().catch(() => {});
+		} else {
+			try {
+				db.close();
+			} catch {
+				// ignore close error on boot failure
+			}
 		}
-	}).json().catch(retry);
-}, {
-	retries: 3
-}).then(account => {
-	const acct = `@${account.username}`;
-	log(chalk.green(`Account fetched successfully: ${chalk.underline(acct)}`));
+		throw err;
+	}
+}
 
-	log('Starting AiOS...');
+function isDirectEntry(): boolean {
+	if (typeof process.argv[1] !== 'string') return false;
+	try {
+		const raw = path.resolve(process.argv[1]);
+		let target = raw;
+		if (fs.existsSync(raw) && fs.statSync(raw).isDirectory()) {
+			target = path.join(raw, 'index.js');
+		} else if (!fs.existsSync(raw) && fs.existsSync(`${raw}.js`)) {
+			target = `${raw}.js`;
+		}
+		return import.meta.url === pathToFileURL(fs.realpathSync(target)).href;
+	} catch {
+		return false;
+	}
+}
 
-	// 藍起動
-	new 藍(account, [
-		new CoreModule(),
-		new KeywordModule(), // マスター用コマンドが、トークなどの反応より先に処理されるようにここに置く
-		new MasterNicknameModule(), // マスターのあだ名のコマンドと承認の返事を、トークの反応より先に処理する
-		new AiChatModule(),
-		new ReminderModule(),
-		new KnowModule(), // 「〇〇って知ってる？」が TalkModule の部分一致に横取りされないよう前に置く
-		new TalkModule(),
-		new CheckCustomEmojisModule(),
-		new EmojiModule(),
-		new EmojiReactModule(),
-		new FortuneModule(),
-		new GuessingGameModule(),
-		new KazutoriModule(),
-		new ReversiModule(),
-		new TimerModule(),
-		new DiceModule(),
-		new PingModule(),
-		new WelcomeModule(),
-		new ServerModule(),
-		new FollowModule(),
-		new BirthdayModule(),
-		new ValentineModule(),
-		new MazeModule(),
-		new ChartModule(),
-		new TrendModule(),
-		new SleepReportModule(),
-		new NotingModule(),
-		new PollModule(),
-	]);
-}).catch(e => {
-	log(chalk.red('Failed to fetch the account'));
-});
+if (isDirectEntry()) {
+	// Bot 長期稼働中に一時的な未捕捉拒否でプロセス全体が落ちるのを防ぐための最終安全網
+	process.on('unhandledRejection', (reason) => {
+		const detail = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
+		logLine(`Unhandled rejection caught: ${detail}`);
+	});
+
+	void bootV2()
+		.then((runtime) => {
+			const shutdown = (signal: string) => {
+				logLine(`Received ${signal}, shutting down gracefully...`);
+				const forceExitTimer = setTimeout(() => {
+					logLine('Graceful shutdown exceeded safety timeout; forcing exit.');
+					process.exit(1);
+				}, 9_500);
+				forceExitTimer.unref();
+
+				void runtime
+					.stop()
+					.then(() => {
+						clearTimeout(forceExitTimer);
+						process.exit(0);
+					})
+					.catch((err) => {
+						clearTimeout(forceExitTimer);
+						logLine(`Shutdown error: ${String(err)}`);
+						process.exit(1);
+					});
+			};
+
+			process.once('SIGTERM', () => shutdown('SIGTERM'));
+			process.once('SIGINT', () => shutdown('SIGINT'));
+		})
+		.catch((err) => {
+			const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+			logLine(`Fatal boot error: ${detail}`);
+			process.exit(1);
+		});
+}

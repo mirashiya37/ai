@@ -11,7 +11,7 @@ export const INVALID_STRING_ARRAY_SENTINEL = Symbol.for('invalid-string-array');
 
 /**
  * Core 層が知るべき秘密キーのみを定義する。
- * Builtin / Extensions の秘密キーは上位層(src/v2-config.ts)から secretKeys オプションで渡す。
+ * Builtin / Extensions の秘密キーは上位層(src/config.ts)から secretKeys オプションで渡す。
  */
 export const CORE_SECRET_KEYS: ReadonlySet<string> = new Set<string>(['i', 'AI_TOKEN']);
 

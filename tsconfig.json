@@ -1,51 +1,37 @@
 {
 	"$schema": "https://json.schemastore.org/tsconfig",
 	"compilerOptions": {
-		"target": "ES2022",
-		"module": "nodenext",
-		"moduleResolution": "nodenext",
+		"target": "ES2024",
+		"module": "NodeNext",
+		"moduleResolution": "NodeNext",
+		"rootDir": "./src",
+		"outDir": "./built",
 		"declaration": true,
 		"declarationMap": true,
 		"sourceMap": true,
-		"rootDir": "./src",
-		"outDir": "./built/",
-		"removeComments": true,
-		"resolveJsonModule": true,
 		"strict": true,
-		"strictFunctionTypes": true,
+		"noImplicitAny": true,
 		"strictNullChecks": true,
-		"experimentalDecorators": true,
+		"strictFunctionTypes": true,
+		"noUncheckedIndexedAccess": true,
+		"exactOptionalPropertyTypes": true,
 		"noImplicitReturns": true,
-		"noImplicitAny": false,
+		"noImplicitOverride": true,
+		"noFallthroughCasesInSwitch": true,
+		"isolatedModules": true,
+		"verbatimModuleSyntax": true,
+		"skipLibCheck": true,
 		"esModuleInterop": true,
-		"typeRoots": [
-			"./node_modules/@types"
-		],
-		"lib": [
-			"esnext",
-			"dom"
-		],
-		"paths": {
-			"@/*": ["./src/*"]
-		},
-		"plugins": [
-      // Transform paths in output .js files
-      { "transform": "typescript-transform-paths" },
-
-      // Transform paths in output .d.ts files (Include this line if you output declarations files)
-      { "transform": "typescript-transform-paths", "afterDeclarations": true }
-    ]
+		"resolveJsonModule": true,
+		"types": [
+			"node"
+		]
 	},
 	"include": [
 		"src/**/*"
 	],
 	"exclude": [
 		"node_modules",
-		"src/core",
-		"src/builtin",
-		"src/extensions",
-		"src/routing.ts",
-		"src/schedule.ts",
-		"src/v2-config.ts"
-	],
+		"built"
+	]
 }

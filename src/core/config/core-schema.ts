@@ -8,7 +8,7 @@ const optionalNonEmptyString = z.preprocess(
 
 /**
  * Core 層が最低限必要とする設定スキーマ。
- * Builtin / Extensions 固有の設定はここに含めず、上位(src/v2-config.ts)で合成する。
+ * Builtin / Extensions 固有の設定はここに含めず、上位(src/config.ts)で合成する。
  */
 export const coreConfigBaseSchema = z.object({
 	host: z.preprocess(

@@ -2,7 +2,7 @@ import type { CoreConfig } from '../../core/index.js';
 
 /**
  * Builtin 標準モジュールが参照する設定項目。
- * src/v2-config.ts の builtinConfigSchema と構造的に一致する。
+ * src/config.ts の builtinConfigSchema と構造的に一致する。
  */
 export interface BuiltinConfig {
 	readonly notingEnabled: boolean;

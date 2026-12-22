@@ -15,7 +15,7 @@ import {
 	normalizeMorphInput,
 	parseSudachiLines,
 	SudachiMorphService,
-} from '../../built-v2/core/index.js';
+} from '../../built/core/index.js';
 
 function hasRealSudachi() {
 	try {

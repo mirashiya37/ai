@@ -14,14 +14,14 @@ import {
 	MisskeyStream,
 	openDatabase,
 	Scheduler,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/runtime/index.js';
-import { genItem } from '../../built-v2/builtin/vocabulary.js';
-import { BLESSING, createFortuneModule } from '../../built-v2/builtin/modules/fortune/index.js';
-import { createGuessingGameModule } from '../../built-v2/builtin/modules/guessing-game/index.js';
-import { createKazutoriModule } from '../../built-v2/builtin/modules/kazutori/index.js';
-import { createReversiModule } from '../../built-v2/builtin/modules/reversi/index.js';
-import { Game } from '../../built-v2/builtin/modules/reversi/engine.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/runtime/index.js';
+import { genItem } from '../../built/builtin/vocabulary.js';
+import { BLESSING, createFortuneModule } from '../../built/builtin/modules/fortune/index.js';
+import { createGuessingGameModule } from '../../built/builtin/modules/guessing-game/index.js';
+import { createKazutoriModule } from '../../built/builtin/modules/kazutori/index.js';
+import { createReversiModule } from '../../built/builtin/modules/reversi/index.js';
+import { Game } from '../../built/builtin/modules/reversi/engine.js';
 
 const STANDARD_8X8_MAP = [
 	'--------',
@@ -293,7 +293,7 @@ test('kazutori: 開始 -> 投票(重複数字除外・二重投票拒否) -> 勝
 });
 
 test('reversi worker_threads: 実 ESM Worker が8x8盤面で合法手を思考して返す', async () => {
-	const workerUrl = new URL('../../built-v2/builtin/modules/reversi/worker.js', import.meta.url);
+	const workerUrl = new URL('../../built/builtin/modules/reversi/worker.js', import.meta.url);
 	const worker = new Worker(workerUrl);
 	const engine = new Game(STANDARD_8X8_MAP, { isLlotheo: false, canPutEverywhere: false, loopedBoard: false });
 

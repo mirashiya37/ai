@@ -6,8 +6,8 @@ import {
 	openDatabase,
 	resolveReplyVisibility,
 	ROUTING_STAGE_ORDER,
-} from '../../built-v2/core/index.js';
-import { V2_BASE_ROUTING_MANIFEST, V2_ROUTING_MANIFEST } from '../../built-v2/routing.js';
+} from '../../built/core/index.js';
+import { V2_BASE_ROUTING_MANIFEST, V2_ROUTING_MANIFEST } from '../../built/routing.js';
 
 function makeMsg(overrides = {}) {
 	return {

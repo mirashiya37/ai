@@ -10,9 +10,9 @@ import {
 	MisskeyStream,
 	Scheduler,
 	EventRouter,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/index.js';
-import { createTalkModule } from '../../built-v2/builtin/modules/talk/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/index.js';
+import { createTalkModule } from '../../built/builtin/modules/talk/index.js';
 import {
 	parseAdanaTarget,
 	canBeName,
@@ -25,7 +25,7 @@ import {
 	describeRequester,
 	masterMentionVisibility,
 	createTalkExtension,
-} from '../../built-v2/extensions/talk-ext/index.js';
+} from '../../built/extensions/talk-ext/index.js';
 
 function createFakeWsFactory() {
 	const sockets = [];
@@ -345,7 +345,7 @@ test('talk-ext + master-nickname 結合: 起動直後コンテキスト・チャ
 	};
 	const router = new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', sleepFn: async () => {} });
 
-	const { createMasterNicknameExtension } = await import('../../built-v2/extensions/master-nickname/index.js');
+	const { createMasterNicknameExtension } = await import('../../built/extensions/master-nickname/index.js');
 	const masterExt = createMasterNicknameExtension(
 		{
 			masterNicknameNames: ['ご主人様'],

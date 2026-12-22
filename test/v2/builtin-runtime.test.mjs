@@ -12,7 +12,7 @@ import {
 	MisskeyStream,
 	openDatabase,
 	Scheduler,
-} from '../../built-v2/core/index.js';
+} from '../../built/core/index.js';
 import {
 	AiRuntime,
 	BuiltinMessage,
@@ -26,8 +26,8 @@ import {
 	or,
 	replyWithMention,
 	withMention,
-} from '../../built-v2/builtin/runtime/index.js';
-import { genItem } from '../../built-v2/builtin/vocabulary.js';
+} from '../../built/builtin/runtime/index.js';
+import { genItem } from '../../built/builtin/vocabulary.js';
 
 function createFakeWsFactory() {
 	const sockets = [];

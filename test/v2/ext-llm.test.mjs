@@ -11,10 +11,10 @@ import {
 	MisskeyStream,
 	Scheduler,
 	EventRouter,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/index.js';
-import { createAiChatModule } from '../../built-v2/builtin/modules/aichat/index.js';
-import { createNotingModule } from '../../built-v2/builtin/modules/noting/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/index.js';
+import { createAiChatModule } from '../../built/builtin/modules/aichat/index.js';
+import { createNotingModule } from '../../built/builtin/modules/noting/index.js';
 import {
 	DEFAULT_GEMINI_MODEL,
 	DEFAULT_GEMINI_PRO_MODEL,
@@ -34,7 +34,7 @@ import {
 	mergeRecentNotesForPrompt,
 	sanitizeGeminiNote,
 	createLlmExtension,
-} from '../../built-v2/extensions/llm-ext/index.js';
+} from '../../built/extensions/llm-ext/index.js';
 
 function createFakeWsFactory() {
 	const sockets = [];

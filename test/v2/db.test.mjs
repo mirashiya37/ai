@@ -7,7 +7,7 @@ import {
 	applyMigrations,
 	createRepositories,
 	openDatabase,
-} from '../../built-v2/core/index.js';
+} from '../../built/core/index.js';
 
 function makeTempDir() {
 	return fs.mkdtempSync(path.join(os.tmpdir(), 'ai-v2-db-test-'));

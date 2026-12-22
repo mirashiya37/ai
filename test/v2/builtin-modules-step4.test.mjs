@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
 	createMfmService,
@@ -13,18 +14,17 @@ import {
 	MisskeyStream,
 	openDatabase,
 	Scheduler,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/runtime/index.js';
-import { genMaze as genMazeV2 } from '../../built-v2/builtin/modules/maze/gen-maze.js';
-import { renderMazeWithMeta } from '../../built-v2/builtin/modules/maze/render-maze.js';
-import { createMazeModule } from '../../built-v2/builtin/modules/maze/index.js';
-import { renderChart } from '../../built-v2/builtin/modules/chart/render-chart.js';
-import { createChartModule } from '../../built-v2/builtin/modules/chart/index.js';
-import { createKeywordModule } from '../../built-v2/builtin/modules/keyword/index.js';
-import { createCheckCustomEmojisModule } from '../../built-v2/builtin/modules/check-custom-emojis/index.js';
-import { createEmojiReactModule } from '../../built-v2/builtin/modules/emoji-react/index.js';
-import { createAiChatModule, normalizeGeminiModelName } from '../../built-v2/builtin/modules/aichat/index.js';
-import { genMaze as genMazeLegacy } from '../../built/modules/maze/gen-maze.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/runtime/index.js';
+import { genMaze as genMazeV2 } from '../../built/builtin/modules/maze/gen-maze.js';
+import { renderMazeWithMeta } from '../../built/builtin/modules/maze/render-maze.js';
+import { createMazeModule } from '../../built/builtin/modules/maze/index.js';
+import { renderChart } from '../../built/builtin/modules/chart/render-chart.js';
+import { createChartModule } from '../../built/builtin/modules/chart/index.js';
+import { createKeywordModule } from '../../built/builtin/modules/keyword/index.js';
+import { createCheckCustomEmojisModule } from '../../built/builtin/modules/check-custom-emojis/index.js';
+import { createEmojiReactModule } from '../../built/builtin/modules/emoji-react/index.js';
+import { createAiChatModule, normalizeGeminiModelName } from '../../built/builtin/modules/aichat/index.js';
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -160,12 +160,24 @@ function createHarness(options = {}) {
 	return { runtime, repos, clock, scheduler, apiCalls, uploads, logs, emitChannel, sendMention };
 }
 
-test('maze 回帰: genMaze が現行 built/ と同一 seed で盤面完全一致 & Skia renderMaze が PNG を生成', () => {
-	const seeds = ['2026-11-22', '2026-0-1', 'seed-alpha'];
-	for (const seed of seeds) {
-		assert.deepEqual(genMazeV2(seed), genMazeLegacy(seed));
-		assert.deepEqual(genMazeV2(seed, 'veryEasy'), genMazeLegacy(seed, 'veryEasy'));
-		assert.deepEqual(genMazeV2(seed, 'easy'), genMazeLegacy(seed, 'easy'));
+test('maze 回帰: genMaze が v1 互換ゴールデンハッシュと同一 seed で完全一致 & Skia renderMaze が PNG を生成', () => {
+	const expectedHashes = {
+		'2026-11-22:default': '6e77006604d6e1a1',
+		'2026-11-22:veryEasy': '6be647c0c916d4a4',
+		'2026-11-22:easy': 'e530100197c7a23c',
+		'2026-0-1:default': 'b190a80950ea376c',
+		'2026-0-1:veryEasy': '83c1d6bfef8d87dd',
+		'2026-0-1:easy': '8e8a859835778efe',
+		'seed-alpha:default': 'ad068bb3f451066f',
+		'seed-alpha:veryEasy': '72e0ebaec59504ed',
+		'seed-alpha:easy': 'd52a6397fc3df03d',
+	};
+	for (const seed of ['2026-11-22', '2026-0-1', 'seed-alpha']) {
+		for (const mode of [undefined, 'veryEasy', 'easy']) {
+			const maze = genMazeV2(seed, mode);
+			const digest = crypto.createHash('sha256').update(JSON.stringify(maze)).digest('hex').slice(0, 16);
+			assert.equal(digest, expectedHashes[`${seed}:${mode ?? 'default'}`]);
+		}
 	}
 
 	const render = createRenderService();

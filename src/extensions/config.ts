@@ -1,7 +1,7 @@
 /**
  * Extensions 独自拡張の設定構造型。
- * src/v2-config.ts の extensionsConfigSchema と同形を維持する
- * (v2-base の独立性を保つため v2-config.ts 側からは参照せず、構成ルート src/v2-index.ts で代入互換を検証する)。
+ * src/config.ts の extensionsConfigSchema と同形を維持する
+ * (v2-base の独立性を保つため config.ts 側からは参照せず、構成ルート src/index.ts で代入互換を検証する)。
  */
 export interface ExtensionsConfig {
 	readonly keywordProperRate: number;

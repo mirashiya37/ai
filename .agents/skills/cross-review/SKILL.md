@@ -48,13 +48,13 @@ git diff --cached
 ### D. ビルド・型・テスト
 コードに変更がある場合、必要に応じて以下を実行または結果を確認する。
 
-1. ビルドと単体テスト:
+1. ビルド・レイヤー境界チェック・単体テスト:
    ```bash
-   (npm run build || true) && node --test 'test/*.test.mjs'
+   npm run build && npm run check:boundaries && npm test
    ```
-2. 型エラー件数が増えていないことの確認（upstream 起因の既存エラーは直さない）:
-   - 変更前後で `npx tsc --noEmit` のエラー件数を比較する。
-3. 機能追加・仕様変更に見合うテストが `test/` に追加・更新されているか。
+2. TypeScript `strict: true` で型エラー 0 件であること:
+   - `npx tsc --noEmit` がエラー 0 件で通過することを確認する。
+3. 機能追加・仕様変更に見合うテストが `test/v2/` に追加・更新されているか。
 4. `package.json` の依存を変更した場合、`package-lock.json` も同じコミットで更新されているか。
 
 ### E. ドキュメント・コミット規約

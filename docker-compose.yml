@@ -1,13 +1,15 @@
-version: '3'
 services:
   app:
     build:
       context: .
-      args:
-        - enable_mecab=1
-    platform: linux/amd64
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - TZ=Asia/Tokyo
     volumes:
-      - './config.json:/ai/config.json:ro'
+      # config.json をフォールバック利用する場合のみ有効化する(環境変数 .env が優先)
+      # - './config.json:/ai/config.json:ro'
       - './font.ttf:/ai/font.ttf:ro'
       - './data:/ai/data'
     restart: always

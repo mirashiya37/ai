@@ -10,8 +10,8 @@ import {
 	MisskeyStream,
 	Scheduler,
 	EventRouter,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/index.js';
 import {
 	parseNicknameCommand,
 	nicknameHelp,
@@ -20,7 +20,7 @@ import {
 	checkToken,
 	miauthUrl,
 	createMasterNicknameExtension,
-} from '../../built-v2/extensions/master-nickname/index.js';
+} from '../../built/extensions/master-nickname/index.js';
 
 function createFakeWsFactory() {
 	const sockets = [];

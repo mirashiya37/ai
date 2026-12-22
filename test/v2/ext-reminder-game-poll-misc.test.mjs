@@ -13,21 +13,21 @@ import {
 	MisskeyStream,
 	Scheduler,
 	EventRouter,
-} from '../../built-v2/core/index.js';
-import { AiRuntime, startKazutoriGame } from '../../built-v2/builtin/index.js';
-import { createReminderModule } from '../../built-v2/builtin/modules/reminder/index.js';
-import { createKazutoriModule } from '../../built-v2/builtin/modules/kazutori/index.js';
-import { createPollModule } from '../../built-v2/builtin/modules/poll/index.js';
-import { createCheckCustomEmojisModule } from '../../built-v2/builtin/modules/check-custom-emojis/index.js';
-import { createEmojiReactModule } from '../../built-v2/builtin/modules/emoji-react/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime, startKazutoriGame } from '../../built/builtin/index.js';
+import { createReminderModule } from '../../built/builtin/modules/reminder/index.js';
+import { createKazutoriModule } from '../../built/builtin/modules/kazutori/index.js';
+import { createPollModule } from '../../built/builtin/modules/poll/index.js';
+import { createCheckCustomEmojisModule } from '../../built/builtin/modules/check-custom-emojis/index.js';
+import { createEmojiReactModule } from '../../built/builtin/modules/emoji-react/index.js';
 import {
 	parseWhen,
 	checkWhen,
 	createReminderExtension,
-} from '../../built-v2/extensions/reminder-ext/index.js';
-import { createGameExtension } from '../../built-v2/extensions/game-ext/index.js';
-import { createPollExtension } from '../../built-v2/extensions/poll-ext/index.js';
-import { splitEmojis, createMiscExtension } from '../../built-v2/extensions/misc-ext/index.js';
+} from '../../built/extensions/reminder-ext/index.js';
+import { createGameExtension } from '../../built/extensions/game-ext/index.js';
+import { createPollExtension } from '../../built/extensions/poll-ext/index.js';
+import { splitEmojis, createMiscExtension } from '../../built/extensions/misc-ext/index.js';
 
 function createFakeWsFactory() {
 	const sockets = [];

@@ -24,20 +24,16 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # DockerfileのRUNと同じく、型エラーでは落とさず成果物の有無で判定する
-      - name: Build
-        run: npm run build || true
+      - name: Build (strict typecheck, 0 errors required)
+        run: npm run build
 
       - name: Verify build output
         run: |
           test -f built/index.js
           node --check built/index.js
 
-      - name: Build v2 (strict typecheck, 0 errors required)
-        run: npm run build:v2
-
       - name: Check v2 layer boundaries and @bindThis ban
-        run: node scripts/check-v2-boundaries.mjs
+        run: npm run check:boundaries
 
-      - name: Run v2 unit tests
-        run: npm run test:v2
+      - name: Run unit tests
+        run: npm test

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FakeJstClock, SystemJstClock } from '../../built-v2/core/index.js';
+import { FakeJstClock, SystemJstClock } from '../../built/core/index.js';
 
 test('JstClock: UTC 日付境界をまたいでも TZ 非依存で JST 部品と日付キーを返す', () => {
 	// 2026-12-21T14:59:59.999Z === 2026-12-21 23:59:59.999 JST

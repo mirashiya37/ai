@@ -7,8 +7,8 @@ import {
 	FakeJstClock,
 	openDatabase,
 	Scheduler,
-} from '../../built-v2/core/index.js';
-import { V2_DAILY_SCHEDULES, V2_INTERVAL_SCHEDULES } from '../../built-v2/schedule.js';
+} from '../../built/core/index.js';
+import { V2_DAILY_SCHEDULES, V2_INTERVAL_SCHEDULES } from '../../built/schedule.js';
 
 const require = createRequire(import.meta.url);
 const Loki = require('lokijs');

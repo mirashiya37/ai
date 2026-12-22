@@ -10,8 +10,8 @@ import {
 	MisskeyStream,
 	Scheduler,
 	EventRouter,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/index.js';
 import {
 	DISAPPOINTED_REACTION,
 	extractKnowWord,
@@ -20,8 +20,8 @@ import {
 	containsPersonNameToken,
 	containsNounToken,
 	createKnowModule,
-} from '../../built-v2/extensions/know/index.js';
-import { LEARNED_REACTION } from '../../built-v2/extensions/vocabulary-ext/index.js';
+} from '../../built/extensions/know/index.js';
+import { LEARNED_REACTION } from '../../built/extensions/vocabulary-ext/index.js';
 
 function createFakeWsFactory() {
 	const sockets = [];

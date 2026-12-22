@@ -5,7 +5,7 @@ import {
 	MisskeyApiError,
 	MisskeyClient,
 	MisskeyStream,
-} from '../../built-v2/core/index.js';
+} from '../../built/core/index.js';
 
 class FakeWebSocket extends EventEmitter {
 	constructor(url) {

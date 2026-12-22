@@ -10,10 +10,10 @@ import {
 	MisskeyStream,
 	Scheduler,
 	EventRouter,
-} from '../../built-v2/core/index.js';
-import { AiRuntime } from '../../built-v2/builtin/index.js';
-import { createKeywordModule } from '../../built-v2/builtin/modules/keyword/index.js';
-import { createFortuneModule } from '../../built-v2/builtin/modules/fortune/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime } from '../../built/builtin/index.js';
+import { createKeywordModule } from '../../built/builtin/modules/keyword/index.js';
+import { createFortuneModule } from '../../built/builtin/modules/fortune/index.js';
 import {
 	isBotNote,
 	isLearnableCommonNoun,
@@ -28,31 +28,30 @@ import {
 	normalizeIgnoredKeywords,
 	isTrendOovKatakanaNoun,
 	trendKeywordsOf,
-} from '../../built-v2/extensions/vocabulary-ext/token-filter.js';
+} from '../../built/extensions/vocabulary-ext/token-filter.js';
 import {
 	DEFAULT_PROPER_RATE,
 	resolveProperRate,
 	pickCandidate,
 	pickAdjectiveCandidate,
-} from '../../built-v2/extensions/vocabulary-ext/pick-candidate.js';
+} from '../../built/extensions/vocabulary-ext/pick-candidate.js';
 import {
 	KEYWORD_MAX_LENGTH,
 	genItemWithKeyword,
 	getLearnedKeywords,
 	getLearnedAdjectives,
-} from '../../built-v2/extensions/vocabulary-ext/gen-item-with-keyword.js';
+} from '../../built/extensions/vocabulary-ext/gen-item-with-keyword.js';
 import {
 	filterTrendKeywordsForLearning,
 	learnTrendKeywords,
-} from '../../built-v2/extensions/vocabulary-ext/learn-trend-keywords.js';
+} from '../../built/extensions/vocabulary-ext/learn-trend-keywords.js';
 import {
 	LEARNED_REACTION,
 	MIN_LEARN_MINUTES,
 	MAX_LEARN_MINUTES,
 	nextLearnDelay,
 	createVocabularyExtension,
-} from '../../built-v2/extensions/vocabulary-ext/index.js';
-import { genItemWithKeyword as legacyGenItemWithKeyword } from '../../built/utils/gen-item-with-keyword.js';
+} from '../../built/extensions/vocabulary-ext/index.js';
 
 function createFakeWsFactory() {
 	const sockets = [];
@@ -181,7 +180,7 @@ test('vocabulary-ext/pick-candidate & learn-interval: 比率制御・長い語�
 	assert.equal(nextLearnDelay(() => 1), MAX_LEARN_MINUTES * 60 * 1000);
 });
 
-test('vocabulary-ext/gen-item-with-keyword: 現行 built/utils/gen-item-with-keyword.js と 100% 完全一致 & ソート順検証', () => {
+test('vocabulary-ext/gen-item-with-keyword: v1 互換ゴールデンベクタ一致・決定性 & ソート順検証', () => {
 	const db = openDatabase({ filePath: ':memory:' });
 	const repos = createRepositories(db);
 	try {
@@ -201,20 +200,31 @@ test('vocabulary-ext/gen-item-with-keyword: 現行 built/utils/gen-item-with-key
 		const adjs = getLearnedAdjectives(repos.keywords, 3000);
 		assert.deepEqual(adjs, ['エモい', 'シュールな', '尊い']);
 
-		// 現行 built/ と 200 シード連続で完全一致(通常モード・形容詞あり/なし・maxLengthあり)
-		for (let s = 0; s < 100; s++) {
+		// v1 built/utils/gen-item-with-keyword.js と完全一致するゴールデンベクタ検証
+		const expected = [
+			['チョコ入りアボカド', 'チョコ入りアボカド', '愛妻アボカド'],
+			['3日前のフロッピーディスク', '3日前のフロッピーディスク', 'デーモンコア'],
+			['尊いリンゴ', '新品のリンゴ', '藍謹製リンゴ'],
+			['デカタコの足', 'デカタコの足', '陽電子ナス'],
+			['Apple製バナナ', 'Apple製バナナ', 'バナナ'],
+		];
+		for (let s = 0; s < expected.length; s++) {
+			const seed = `fortune-regression-${s}`;
+			assert.deepEqual(
+				[
+					genItemWithKeyword(kws, seedrandom(seed), adjs),
+					genItemWithKeyword(kws, seedrandom(seed), []),
+					genItemWithKeyword(kws, seedrandom(seed), adjs, { maxLength: 8 }),
+				],
+				expected[s],
+			);
+		}
+		// 同一シードの決定性を確認
+		for (let s = 0; s < 50; s++) {
 			const seed = `fortune-regression-${s}`;
 			assert.equal(
 				genItemWithKeyword(kws, seedrandom(seed), adjs),
-				legacyGenItemWithKeyword(kws, seedrandom(seed), adjs),
-			);
-			assert.equal(
-				genItemWithKeyword(kws, seedrandom(seed), []),
-				legacyGenItemWithKeyword(kws, seedrandom(seed), []),
-			);
-			assert.equal(
-				genItemWithKeyword(kws, seedrandom(seed), adjs, { maxLength: 8 }),
-				legacyGenItemWithKeyword(kws, seedrandom(seed), adjs, { maxLength: 8 }),
+				genItemWithKeyword(kws, seedrandom(seed), adjs),
 			);
 		}
 		assert.equal(KEYWORD_MAX_LENGTH, 10);

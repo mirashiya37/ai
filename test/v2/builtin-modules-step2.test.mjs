@@ -12,15 +12,15 @@ import {
 	MisskeyStream,
 	openDatabase,
 	Scheduler,
-} from '../../built-v2/core/index.js';
-import { AiRuntime, FriendHandle } from '../../built-v2/builtin/runtime/index.js';
-import { createTalkModule } from '../../built-v2/builtin/modules/talk/index.js';
-import { createBirthdayModule } from '../../built-v2/builtin/modules/birthday/index.js';
-import { createValentineModule } from '../../built-v2/builtin/modules/valentine/index.js';
-import { createTimerModule } from '../../built-v2/builtin/modules/timer/index.js';
-import { createReminderModule } from '../../built-v2/builtin/modules/reminder/index.js';
-import { createNotingModule } from '../../built-v2/builtin/modules/noting/index.js';
-import { createPollModule } from '../../built-v2/builtin/modules/poll/index.js';
+} from '../../built/core/index.js';
+import { AiRuntime, FriendHandle } from '../../built/builtin/runtime/index.js';
+import { createTalkModule } from '../../built/builtin/modules/talk/index.js';
+import { createBirthdayModule } from '../../built/builtin/modules/birthday/index.js';
+import { createValentineModule } from '../../built/builtin/modules/valentine/index.js';
+import { createTimerModule } from '../../built/builtin/modules/timer/index.js';
+import { createReminderModule } from '../../built/builtin/modules/reminder/index.js';
+import { createNotingModule } from '../../built/builtin/modules/noting/index.js';
+import { createPollModule } from '../../built/builtin/modules/poll/index.js';
 
 function createHarness(options = {}) {
 	const db = openDatabase({ filePath: ':memory:' });

@@ -14,9 +14,9 @@ import {
 	openDatabase,
 	ROUTING_STAGE_ORDER,
 	Scheduler,
-} from '../../built-v2/core/index.js';
-import { AiRuntime, createBuiltinModules } from '../../built-v2/builtin/index.js';
-import { V2_BASE_ROUTING_MANIFEST } from '../../built-v2/routing.js';
+} from '../../built/core/index.js';
+import { AiRuntime, createBuiltinModules } from '../../built/builtin/index.js';
+import { V2_BASE_ROUTING_MANIFEST } from '../../built/routing.js';
 
 test('v2-base 結合: 標準25モジュールすべてが V2_BASE_ROUTING_MANIFEST と 1対1 一致して起動・応答・グレースフル停止できる', async () => {
 	const db = openDatabase({ filePath: ':memory:' });
