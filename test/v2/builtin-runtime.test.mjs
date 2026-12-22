@@ -227,6 +227,37 @@ test('BuiltinMessage: extractedText と followers→specified 返信公開範囲
 		assert.equal(posted.length, 1);
 		assert.equal(posted[0].visibility, 'specified');
 		assert.deepEqual(posted[0].visibleUserIds, ['u1']);
+
+		// reply 時の API エラーは unhandledRejection にせずログ出力して undefined を返す
+		const errors = [];
+		const failingMsg = new BuiltinMessage(
+			{
+				id: 'note-err',
+				createdAt: '2026-12-22T01:00:00.000Z',
+				userId: 'u1',
+				user,
+				text: '@ai hi',
+				cw: null,
+				visibility: 'public',
+				replyId: null,
+				renoteId: null,
+			},
+			false,
+			friend,
+			{
+				host: 'https://example.test',
+				accountUsername: 'ai',
+				post: async () => {
+					throw new Error('HTTP 500');
+				},
+				sendChat: async () => ({}),
+				sleepFn: async () => {},
+				logger: (m) => errors.push(m),
+			},
+		);
+		const res = await failingMsg.reply('fail test');
+		assert.equal(res, undefined);
+		assert.ok(errors.some((e) => e.includes('Failed to post reply')));
 	} finally {
 		db.close();
 	}

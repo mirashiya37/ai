@@ -122,10 +122,15 @@ export class BuiltinMessage implements IncomingMessage {
 		}
 
 		if (this.chatMessage) {
-			return await this.deps.sendChat(this.chatMessage.fromUserId, {
-				text,
-				...(opts?.file ? { fileId: opts.file.id } : {}),
-			});
+			try {
+				return await this.deps.sendChat(this.chatMessage.fromUserId, {
+					text,
+					...(opts?.file ? { fileId: opts.file.id } : {}),
+				});
+			} catch (err) {
+				this.deps.logger?.(`[message] Failed to send chat reply to ${this.id}: ${String(err)}`);
+				return undefined;
+			}
 		}
 
 		const resolved = resolveReplyVisibility(this.note!.visibility, this.note!.userId);
@@ -133,14 +138,19 @@ export class BuiltinMessage implements IncomingMessage {
 		const visibleUserIds =
 			opts?.visibleUserIds ?? (visibility === 'specified' ? [this.note!.userId] : undefined);
 
-		return await this.deps.post({
-			replyId: this.note!.id,
-			text,
-			visibility,
-			...(visibleUserIds ? { visibleUserIds } : {}),
-			...(opts?.file ? { fileIds: [opts.file.id] } : {}),
-			...(opts?.cw !== undefined ? { cw: opts.cw } : {}),
-			...(opts?.renote !== undefined ? { renoteId: opts.renote } : {}),
-		});
+		try {
+			return await this.deps.post({
+				replyId: this.note!.id,
+				text,
+				visibility,
+				...(visibleUserIds ? { visibleUserIds } : {}),
+				...(opts?.file ? { fileIds: [opts.file.id] } : {}),
+				...(opts?.cw !== undefined ? { cw: opts.cw } : {}),
+				...(opts?.renote !== undefined ? { renoteId: opts.renote } : {}),
+			});
+		} catch (err) {
+			this.deps.logger?.(`[message] Failed to post reply to ${this.id}: ${String(err)}`);
+			return undefined;
+		}
 	}
 }

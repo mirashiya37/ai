@@ -10,6 +10,10 @@ export interface ItemProviderOptions {
 	readonly source?: 'fortune' | 'noting' | 'poll' | undefined;
 }
 
+/**
+ * アイテム文字列を生成するプロバイダ。
+ * 学習語句などユーザー由来文字列を含める場合は、MFM として安全な文字列を返すこと。
+ */
 export type ItemProvider = (rng: () => number, opts?: ItemProviderOptions) => string;
 
 export type TalkReactionHandler = (
