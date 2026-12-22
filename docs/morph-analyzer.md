@@ -2,10 +2,10 @@
 
 キーワード学習(`keyword` モジュール)は、タイムラインのノートを Sudachi(SudachiDict full)で形態素解析して、固有名詞と一部の普通名詞を覚える。
 
-Sudachi は起動のたびに辞書を読み込むため、1回の学習で複数のノートをまとめて1回で解析する(`src/modules/keyword/sudachi.ts`)。
-品詞は IPADIC と同じ並びへ変換して扱い、学習の条件(固有名詞または一部の普通名詞・名字や名前だけの人名ではない・読みがある)は `token-filter.ts` で判定する。
+Sudachi は起動のたびに辞書を読み込むため、v2 では常駐プロセス(`src/core/morph/sudachi.ts` の `SudachiMorphService`)として維持し、複数のノートをまとめて高速に解析する。
+品詞は IPADIC と同じ並びへ変換して扱い、学習の条件(固有名詞または一部の普通名詞・名字や名前だけの人名ではない・読みがある)は `src/extensions/vocabulary-ext/token-filter.ts` で判定する。
 
-## 設定(`config.json`)
+## 設定(`.env` / `config.json`)
 
 設定項目(`sudachi`)と既定値は [config.md](config.md) の「語句の学習と形態素解析」を参照。
 本番イメージには `/usr/local/bin/sudachipy` と `SudachiDict(full)` が入っているため、通常は追加の設定は不要。
@@ -36,10 +36,8 @@ Bot は `EOS` で文の区切りを判断するので、出ていないと何も
 - 読みがカタカナでない語(例: 「ｗｗ」の読みが `ww`)や辞書にない語は、読みが無い語と同じく学習しない。
 - **Sudachi は、まとめて渡した投稿の中に、長すぎる1件があると、全体がエラーになる。** 1件が約17000〜20000文字を超えたときで、
   Misskey の投稿は3000文字までだが、他のサーバーからは長い投稿が来る。そのため、1件ごとに5000文字で切り詰めて渡す
-  (`keyword/sudachi.ts` の `MAX_TEXT_LENGTH`)。
-- Sudachi の呼び出しは、1分で時間切れになる。失敗や時間切れは、ログに `Uncaught exception: sudachipy exited with code 1`
-  (時間切れなら `with SIGTERM`)と出る。以前は、`mecab.ts` の `cmd()` を使っていたため、出力が大きいと、エラーも出ずに終わらなかった
-  (2.5.0〜2.7.0。2.7.1 で直した)。
+  (`src/core/morph/sudachi.ts` の `MAX_TEXT_LENGTH`)。
+- 常駐プロセスに異常やタイムアウトが起きた場合は、自動でプロセスを再起動して後続の解析を継続する。
 - 試験の目安(2.7.1、藍のイメージの中): 100件 × 3000文字(約30万文字)の最悪ケースで、0.3〜0.5秒、Node のメモリは +60〜140MB。
 - イメージのビルドは CI(`deploy.yml` の build ジョブ)で行う。失敗した場合はデプロイまで進まず、
   動いているコンテナはそのまま残る。

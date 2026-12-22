@@ -38,8 +38,9 @@
 
 ```text
 src/
-├── index.ts                 # エントリポイント（DI 組立・起動）
-├── v2-config.ts             # Zod による環境変数(.env) / config.json 統合スキーマ合成(切替時に src/config.ts へ統合)
+├── index.ts                 # エントリポイント（DI 組立・自動初回移行・起動）
+├── config.ts                # Zod による環境変数(.env) / config.json 統合スキーマ合成
+├── migrate.ts               # 双方向マイグレーション CLI（import / export）および自動初回移行
 ├── routing.ts               # 全モジュールの優先度ステージ定義（1ファイルで全体把握）
 ├── schedule.ts              # 全定時ジョブの JST 時刻表・ジッター定義（1ファイルで全体把握）
 ├── core/                    # フレームワーク基盤（Misskey / DB / 共通サービス）
