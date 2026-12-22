@@ -36,12 +36,8 @@ jobs:
       - name: Build v2 (strict typecheck, 0 errors required)
         run: npm run build:v2
 
-      - name: Check v2 core boundary and @bindThis ban
-        run: |
-          if grep -rnE "^\s*@bindThis\b|(from|import)\s*\(?\s*['\"](\.\./\.\./|\.\./[^./][^'\"]*(builtin|extensions|modules|v2-config|routing|schedule|ai|config))" src/core/; then
-            echo "v2 core boundary or @bindThis rule violation detected"
-            exit 1
-          fi
+      - name: Check v2 layer boundaries and @bindThis ban
+        run: node scripts/check-v2-boundaries.mjs
 
       - name: Run v2 unit tests
         run: npm run test:v2
