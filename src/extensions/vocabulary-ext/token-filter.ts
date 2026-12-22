@@ -226,6 +226,14 @@ export function isExcludedPersonNameToken(token: readonly string[]): boolean {
 	return token[2] === '固有名詞' && token[3] === '人名' && token[4] !== '一般';
 }
 
+/**
+ * 地名(国名・地域名を含む)の固有名詞トークンか。
+ * SudachiDict(UniDic 系)では細分類2が「地名」、IPADIC では「地域」になる。
+ */
+export function isPlaceNameToken(token: readonly string[]): boolean {
+	return token[2] === '固有名詞' && (token[3] === '地名' || token[3] === '地域');
+}
+
 /** 固有名詞のうち、覚えてよいもの(人名の姓・名を除き、読みがあるもの) */
 export function isLearnableProperNoun(token: readonly string[]): boolean {
 	return token[2] === '固有名詞' && !isExcludedPersonNameToken(token) && token[8] != null;
@@ -238,9 +246,12 @@ export function isLearnableToken(token: readonly string[], ignored: ReadonlySet<
 	return (isLearnableProperNoun(token) || isLearnableCommonNoun(token)) && !ignored.has(surface);
 }
 
-/** 解析結果のトークンが固有名詞か普通名詞か */
+/**
+ * 解析結果のトークンが固有名詞枠('proper')か普通名詞・地名枠('common')か。
+ * 地名は普通名詞と同じ枠('common')にまとめることで、作品名・サービス名等の固有名詞が埋もれないようにする。
+ */
 export function kindOf(token: readonly string[]): LearnableKeywordKind {
-	return token[2] === '固有名詞' ? 'proper' : 'common';
+	return token[2] === '固有名詞' && !isPlaceNameToken(token) ? 'proper' : 'common';
 }
 
 /** 「よく見かけた言葉」に数える語の文字数条件 */
@@ -285,9 +296,8 @@ export function isTrendOovKatakanaNoun(token: readonly string[]): boolean {
 
 /**
  * 「よく見かけた言葉」に数える語を取り出す。
- * - 2文字以上の固有名詞
- * - 3文字以上の普通名詞・一般
- * - 3〜15文字のカタカナ未登録名詞
+ * - 2文字以上の固有名詞(人名の姓・名および地名を除く)
+ * - 3〜15文字のカタカナ未登録名詞(OOV)
  */
 export function trendKeywordsOf(
 	tokens: readonly (readonly string[])[],
@@ -298,8 +308,9 @@ export function trendKeywordsOf(
 		const surface = token[0];
 		if (!surface) continue;
 
-		const isProper = isLearnableProperNoun(token) && surface.length >= TREND_PROPER_MIN_LENGTH;
-		if (!isProper && !isLearnableCommonNoun(token) && !isTrendOovKatakanaNoun(token)) continue;
+		const isProper =
+			isLearnableProperNoun(token) && !isPlaceNameToken(token) && surface.length >= TREND_PROPER_MIN_LENGTH;
+		if (!isProper && !isTrendOovKatakanaNoun(token)) continue;
 		if (normalizedIgnored.size > 0 && normalizedIgnored.has(normalizeKeyword(surface))) continue;
 
 		results.push(surface);

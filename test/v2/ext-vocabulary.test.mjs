@@ -20,6 +20,7 @@ import {
 	isLearnableProperNoun,
 	isLearnableToken,
 	isExcludedPersonNameToken,
+	isPlaceNameToken,
 	isExcludedAdjective,
 	adjectiveBaseOf,
 	compoundAdjectiveOf,
@@ -84,15 +85,26 @@ function createFakeWsFactory() {
 test('vocabulary-ext/token-filter: 固有名詞・普通名詞・人名除外・形容詞・2トークン結合・OOVカタカナ', () => {
 	const ignored = new Set(['禁句', '猫']);
 
-	// 固有名詞と人名(姓・名除外 vs フルネーム一般)
-	const properPlace = ['秋葉原', '名詞', '固有名詞', '地域', '一般', '*', '*', '秋葉原', 'アキハバラ'];
+	// 固有名詞と人名(姓・名除外 vs フルネーム一般)および地名(Sudachi「地名」/IPADIC「地域」)
+	const properGeneral = ['任天堂', '名詞', '固有名詞', '一般', '*', '*', '*', '任天堂', 'ニンテンドウ'];
+	const properPlaceIpadic = ['秋葉原', '名詞', '固有名詞', '地域', '一般', '*', '*', '秋葉原', 'アキハバラ'];
+	const properPlaceSudachi = ['東京', '名詞', '固有名詞', '地名', '一般', '*', '*', '東京', 'トウキョウ'];
 	const personFamily = ['山田', '名詞', '固有名詞', '人名', '姓', '*', '*', '山田', 'ヤマダ'];
 	const personChar = ['初音ミク', '名詞', '固有名詞', '人名', '一般', '*', '*', '初音ミク', 'ハツネミク'];
-	assert.equal(isLearnableProperNoun(properPlace), true);
+	assert.equal(isLearnableProperNoun(properGeneral), true);
+	assert.equal(isLearnableProperNoun(properPlaceIpadic), true);
+	assert.equal(isLearnableProperNoun(properPlaceSudachi), true);
+	assert.equal(isPlaceNameToken(properPlaceIpadic), true);
+	assert.equal(isPlaceNameToken(properPlaceSudachi), true);
+	assert.equal(isPlaceNameToken(properGeneral), false);
 	assert.equal(isExcludedPersonNameToken(personFamily), true);
 	assert.equal(isLearnableProperNoun(personFamily), false);
 	assert.equal(isLearnableProperNoun(personChar), true);
-	assert.equal(kindOf(properPlace), 'proper');
+	assert.equal(kindOf(properGeneral), 'proper');
+	assert.equal(kindOf(personChar), 'proper');
+	// 地名は通常学習では普通名詞枠('common')にまとめる
+	assert.equal(kindOf(properPlaceIpadic), 'common');
+	assert.equal(kindOf(properPlaceSudachi), 'common');
 
 	// 普通名詞(3文字以上・ひらがな/英数字のみ除外)
 	const commonOk = ['オムライス', '名詞', '普通名詞', '一般', '*', '*', '*', 'オムライス', 'オムライス'];
@@ -107,7 +119,7 @@ test('vocabulary-ext/token-filter: 固有名詞・普通名詞・人名除外・
 
 	// isLearnableToken (/forget 除外)
 	const ignoredTok = ['禁句', '名詞', '固有名詞', '一般', '*', '*', '*', '禁句', 'キンク'];
-	assert.equal(isLearnableToken(properPlace, ignored), true);
+	assert.equal(isLearnableToken(properPlaceIpadic, ignored), true);
 	assert.equal(isLearnableToken(ignoredTok, ignored), false);
 
 	// 形容詞・形状詞・除外リスト
@@ -135,14 +147,17 @@ test('vocabulary-ext/token-filter: 固有名詞・普通名詞・人名除外・
 	assert.deepEqual(adjectivesOf([negPrefix, nounStar, suffixTeki], new Set()), []);
 	assert.deepEqual(adjectivesOf([nounStar, suffixTeki], new Set()), ['宇宙的な']);
 
-	// OOV カタカナ名詞 & trendKeywordsOf
+	// OOV カタカナ名詞 & trendKeywordsOf(地名と普通名詞は除外、一般固有名詞・キャラ名・OOVカタカナは残す)
 	const oovKata = ['ブルアカ', '名詞', '普通名詞', '一般', '*', '*', '*', '*'];
 	const oovRepeat = ['ーーー', '名詞', '普通名詞', '一般', '*', '*', '*', '*'];
 	assert.equal(isTrendOovKatakanaNoun(oovKata), true);
 	assert.equal(isTrendOovKatakanaNoun(oovRepeat), false);
 	assert.deepEqual(
-		trendKeywordsOf([properPlace, oovKata, commonOk], normalizeIgnoredKeywords(['  オムライス '])),
-		['秋葉原', 'ブルアカ'],
+		trendKeywordsOf(
+			[properGeneral, personChar, properPlaceIpadic, properPlaceSudachi, oovKata, commonOk],
+			normalizeIgnoredKeywords(['  任天堂 ']),
+		),
+		['初音ミク', 'ブルアカ'],
 	);
 
 	// isBotNote
@@ -156,21 +171,22 @@ test('vocabulary-ext/pick-candidate & learn-interval: 比率制御・長い語�
 	assert.equal(resolveProperRate(-1), DEFAULT_PROPER_RATE);
 	assert.equal(resolveProperRate(NaN), DEFAULT_PROPER_RATE);
 
-	const properShort = ['京都', '名詞', '固有名詞', '地域', '一般', '*', '*', '京都', 'キョウト'];
-	const properLong = ['秋葉原電気街', '名詞', '固有名詞', '地域', '一般', '*', '*', '秋葉原電気街', 'アキハバラデンキガイ'];
+	const properShort = ['任天堂', '名詞', '固有名詞', '一般', '*', '*', '*', '任天堂', 'ニンテンドウ'];
+	const properLong = ['スーパーマリオ', '名詞', '固有名詞', '一般', '*', '*', '*', 'スーパーマリオ', 'スーパーマリオ'];
+	const place = ['秋葉原', '名詞', '固有名詞', '地名', '一般', '*', '*', '秋葉原', 'アキハバラ'];
 	const common = ['オムライス', '名詞', '普通名詞', '一般', '*', '*', '*', 'オムライス', 'オムライス'];
 
-	// properRate=1.0 -> 固有名詞プール、random()=0.99 -> 先頭(最長)が選ばれる
+	// properRate=1.0 -> 固有名詞プール(地名除く)、random()=0.99 -> 先頭(最長)が選ばれる
 	const seq1 = [0.1, 0.99];
 	let i1 = 0;
-	const picked1 = pickCandidate([properShort, properLong, common], 1.0, () => seq1[i1++]);
-	assert.equal(picked1[0], '秋葉原電気街');
+	const picked1 = pickCandidate([properShort, properLong, place, common], 1.0, () => seq1[i1++]);
+	assert.equal(picked1[0], 'スーパーマリオ');
 
-	// properRate=0.0 -> 普通名詞プール
+	// properRate=0.0 -> 普通名詞・地名プール(地名も common 枠に含まれる)
 	const seq2 = [0.5, 0.99];
 	let i2 = 0;
-	const picked2 = pickCandidate([properShort, common], 0.0, () => seq2[i2++]);
-	assert.equal(picked2[0], 'オムライス');
+	const picked2 = pickCandidate([properShort, place], 0.0, () => seq2[i2++]);
+	assert.equal(picked2[0], '秋葉原');
 
 	// pickAdjectiveCandidate: 重複除去＋長い語優先
 	assert.equal(pickAdjectiveCandidate(['熱い', '熱い', 'エモすぎる'], () => 0.99), 'エモすぎる');
