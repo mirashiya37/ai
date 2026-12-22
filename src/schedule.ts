@@ -1,7 +1,10 @@
 export interface DailyScheduleSpec {
 	readonly id: string;
 	readonly module: string;
-	readonly hour: number;
+	/** v2-base (upstream 準拠) の実行時刻(JST 0..23) */
+	readonly baseHour: number;
+	/** extensions 適用時の上書き実行時刻(JST 0..23) */
+	readonly overrideHour?: number | undefined;
 	readonly layer: 'builtin' | 'extensions';
 	readonly description: string;
 }
@@ -17,41 +20,44 @@ export interface IntervalScheduleSpec {
 
 /**
  * 全定時ジョブの JST 時刻表(1ファイルで「何時に何が動くか」を把握するための宣言的定義)。
- * Milestone 2〜3 で各モジュール登録時にこの定義を参照する。
+ * baseHour が v2-base 既定、overrideHour が extensions 適用時の上書き時刻。
  */
 export const V2_DAILY_SCHEDULES: readonly DailyScheduleSpec[] = [
 	{
 		id: 'keyword.daily-forget-and-report',
 		module: 'keyword',
-		hour: 0,
+		baseHour: 0,
 		layer: 'extensions',
 		description: '30日経過語句・形容詞の日次忘却とマスターへの日次レポート',
 	},
 	{
 		id: 'check-custom-emojis.daily',
 		module: 'check-custom-emojis',
-		hour: 8,
+		baseHour: 23,
+		overrideHour: 8,
 		layer: 'builtin',
-		description: '新着カスタム絵文字チェック(拡張で8時・20件CW分割)',
+		description: '新着カスタム絵文字チェック(base 23時 / ext 8時・20件CW分割)',
 	},
 	{
 		id: 'maze.daily',
 		module: 'maze',
-		hour: 20,
+		baseHour: 22,
+		overrideHour: 20,
 		layer: 'builtin',
-		description: '日次迷路生成・投稿(拡張で20時へ変更)',
+		description: '日次迷路生成・投稿(base 22時 / ext 20時)',
 	},
 	{
 		id: 'chart.daily-notes',
 		module: 'chart',
-		hour: 22,
+		baseHour: 23,
+		overrideHour: 22,
 		layer: 'builtin',
-		description: '日次投稿数チャート投稿(拡張で22時へ変更)',
+		description: '日次投稿数チャート投稿(base 23時 / ext 22時)',
 	},
 	{
 		id: 'chart.daily-trend-ranking',
 		module: 'chart',
-		hour: 23,
+		baseHour: 23,
 		layer: 'extensions',
 		description: 'よく見かけた言葉ランキング投稿(日次・日曜週次・月末月次)',
 	},
@@ -64,7 +70,23 @@ export const V2_INTERVAL_SCHEDULES: readonly IntervalScheduleSpec[] = [
 		minMs: 10 * 60 * 1000,
 		maxMs: 10 * 60 * 1000,
 		layer: 'builtin',
-		description: '10分おきの独り言抽選',
+		description: '10分おきの独り言抽選(base 4% / ext 21%・Gemini 独り言30%)',
+	},
+	{
+		id: 'poll.periodic',
+		module: 'poll',
+		minMs: 60 * 60 * 1000,
+		maxMs: 60 * 60 * 1000,
+		layer: 'builtin',
+		description: '60分おきのアンケート抽選(base 10% / ext 2割最近覚えた言葉・残り5分/1分リマインド)',
+	},
+	{
+		id: 'keyword.learn',
+		module: 'keyword',
+		minMs: 60 * 60 * 1000,
+		maxMs: 60 * 60 * 1000,
+		layer: 'builtin',
+		description: 'タイムライン語句学習(base 60分固定・固有名詞のみ / ext 15〜45分ジッター・普通名詞/形容詞/結合)',
 	},
 	{
 		id: 'trend.collect',
@@ -75,19 +97,11 @@ export const V2_INTERVAL_SCHEDULES: readonly IntervalScheduleSpec[] = [
 		description: '10分おきのグローバルTLトレンド収集',
 	},
 	{
-		id: 'keyword.learn',
-		module: 'keyword',
-		minMs: 15 * 60 * 1000,
-		maxMs: 45 * 60 * 1000,
-		layer: 'extensions',
-		description: '15〜45分ジッターでのタイムライン語句学習',
-	},
-	{
 		id: 'kazutori.auto-start',
 		module: 'kazutori',
 		minMs: 60 * 60 * 1000,
 		maxMs: 60 * 60 * 1000,
 		layer: 'extensions',
-		description: '8〜23時台の1時間おき数取り自動開催抽選',
+		description: '8〜23時台の1時間おき数取り自動開催抽選(5%)',
 	},
 ];

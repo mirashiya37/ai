@@ -205,9 +205,12 @@ test('Scheduler: 永続タイマーを exportToLegacy すると __v2Timer がア
 test('V2_DAILY_SCHEDULES / V2_INTERVAL_SCHEDULES: 時刻表が妥当な範囲で定義されている', () => {
 	assert.ok(V2_DAILY_SCHEDULES.length >= 5);
 	for (const s of V2_DAILY_SCHEDULES) {
-		assert.ok(Number.isInteger(s.hour) && s.hour >= 0 && s.hour <= 23);
+		assert.ok(Number.isInteger(s.baseHour) && s.baseHour >= 0 && s.baseHour <= 23);
+		if (s.overrideHour !== undefined) {
+			assert.ok(Number.isInteger(s.overrideHour) && s.overrideHour >= 0 && s.overrideHour <= 23);
+		}
 	}
-	assert.ok(V2_INTERVAL_SCHEDULES.length >= 4);
+	assert.ok(V2_INTERVAL_SCHEDULES.length >= 5);
 	for (const s of V2_INTERVAL_SCHEDULES) {
 		assert.ok(s.minMs > 0 && s.maxMs >= s.minMs);
 	}
