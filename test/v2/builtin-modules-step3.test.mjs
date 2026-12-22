@@ -427,8 +427,8 @@ test('reversi engine.ts: undo完全復元・loopedBoard・isLlotheo勝者・黒�
 test('reversi 回帰: 藍がパスする局面でタイムアウト切断されない & ストリーム再接続時にクリーン終了 & surrendered/引き分け', async () => {
 	const h = createHarness({ reversiEnabled: true });
 	try {
-		// thinkTimeoutMs を極短(40ms)にして、パス局面でも切断されないことを検証
-		h.runtime.registerModule(createReversiModule({ putDelayMs: 5, readyDelayMs: 5, thinkTimeoutMs: 40 }));
+		// thinkTimeoutMs を短め(120ms)にして、パス局面でも切断されないことを検証
+		h.runtime.registerModule(createReversiModule({ putDelayMs: 5, readyDelayMs: 5, thinkTimeoutMs: 120 }));
 		h.runtime.start({
 			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: ['reversi'] },
 			passiveOnly: [],
@@ -459,8 +459,8 @@ test('reversi 回帰: 藍がパスする局面でタイムアウト切断され�
 
 		// 相手(黒)が pos=2 に打つ -> 藍(白)はパス(idle 返却)
 		ws.emit('message', JSON.stringify({ type: 'channel', body: { id: conn.body.id, type: 'log', body: { id: 'op-1', operation: 'put', pos: 2 } } }));
-		// thinkTimeoutMs(40ms) より長く待っても disconnect されない！
-		await new Promise((r) => setTimeout(r, 90));
+		// thinkTimeoutMs(120ms) より長く待っても disconnect されない！
+		await new Promise((r) => setTimeout(r, 180));
 		assert.equal(
 			ws.sent.some((m) => m.type === 'disconnect' && m.body.id === conn.body.id),
 			false,

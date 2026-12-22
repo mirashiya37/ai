@@ -130,7 +130,7 @@ Milestone 3 の `extensions/` からも利用できるよう、以下の配置�
 
 ### 3.5 `src/schedule.ts` との整合・設定によるモジュール無効化
 - Step 2-1 で `src/schedule.ts` の `DailyScheduleSpec` に `baseHour` と `overrideHour?` を持たせ、`V2_INTERVAL_SCHEDULES` にも `poll.periodic`(60分・`layer: 'builtin'`)・`noting.periodic`(10分・base 4% / ext 21% を `description` に明記)・`keyword.learn`(base 60分固定 / ext 15〜45分ジッター)を明示して 1 ファイルで `v2-base` とフル版の両方が分かる形に揃える。
-- `src/v2-config.ts` の `builtinConfigSchema` フラグ(`notingEnabled`, `chartEnabled`, `keywordEnabled`, `reversiEnabled`, `serverMonitoring`, `checkEmojisEnabled`)が `false` のモジュールは安全に no-op 登録(マニフェスト検証には登録済みとして整合)。また、Gemini API キー未設定時は `aichat` の Gemini 応答を安全にスキップ、Sudachi 未導入時は `keyword` 起動時にエラーを握りつぶさずログ出力して安全停止する。設定項目が増える場合は `docs/config.md` と `.env.example` を同時に更新し、Step 2-5 で `docs/v2-architecture.md`・`docs/features.md` の必要箇所も更新する。
+- `src/v2-config.ts` の `builtinConfigSchema` フラグ(`notingEnabled`, `chartEnabled`, `keywordEnabled`, `reversiEnabled`, `serverMonitoring`, `checkEmojisEnabled`)が `false` のモジュールは安全に no-op 登録(マニフェスト検証には登録済みとして整合)。また、`aichat` は v2 では Gemini 専用(PLaMo は非対応、`AI_PLAMO_API_KEY` は移行互換のため設定スキーマにのみ保持)とし、Gemini API キー未設定時は安全にスキップ、Sudachi 未導入時は `keyword` 起動時にエラーを握りつぶさずログ出力して安全停止する。設定項目が増える場合は `docs/config.md` と `.env.example` を同時に更新し、Step 2-5 で `docs/v2-architecture.md`・`docs/features.md` の必要箇所も更新する。
 
 ---
 

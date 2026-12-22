@@ -42,9 +42,17 @@ export interface NotingPolicy {
 	readonly buildNote?: ((ctx: BuiltinModuleContext, rng: () => number) => Promise<string | null> | string | null) | undefined;
 }
 
+/**
+ * aichat アクセス可否判定結果。
+ * reply を指定した場合、handled 省略時は自動的に true(後段モジュールへフォールバックしない)として扱う。
+ */
+export type AiChatAccessResult =
+	| { readonly allowed: true }
+	| { readonly allowed: false; readonly reply?: string | undefined; readonly handled?: boolean | undefined };
+
 export interface AiChatPolicy {
-	readonly isAllowedUser?: ((msg: BuiltinMessage, ctx: BuiltinModuleContext) => boolean) | undefined;
-	readonly resolveModel?: ((requested: string | undefined, ctx: BuiltinModuleContext) => string) | undefined;
+	readonly checkAccess?: ((msg: BuiltinMessage, ctx: BuiltinModuleContext) => AiChatAccessResult) | undefined;
+	readonly resolveModel?: ((requestedVariant: string | undefined, previousModel: string | undefined, ctx: BuiltinModuleContext) => string) | undefined;
 	readonly preparePrompt?: ((basePrompt: string, ctx: BuiltinModuleContext) => Promise<string> | string) | undefined;
 	readonly postProcessReply?: ((text: string, ctx: BuiltinModuleContext) => Promise<string> | string) | undefined;
 }
@@ -71,11 +79,16 @@ export interface ReversiPolicy {
 	readonly formatPostText?: ((baseText: string) => string) | undefined;
 }
 
+export interface CheckEmojisPostContext {
+	readonly msg?: BuiltinMessage | undefined;
+	readonly hasMore: boolean;
+}
+
 export interface CheckEmojisPolicy {
 	readonly initialLimit?: number | undefined;
 	readonly maxFetch?: number | undefined;
-	readonly postNewEmojis?: ((emojis: readonly { name: string; id?: string }[], ctx: BuiltinModuleContext) => Promise<void>) | undefined;
-	readonly onPermissionError?: ((err: unknown, ctx: BuiltinModuleContext) => Promise<void> | void) | undefined;
+	readonly postNewEmojis?: ((emojis: readonly { id: string; name: string }[], ctx: BuiltinModuleContext, info: CheckEmojisPostContext) => Promise<void>) | undefined;
+	readonly onPermissionError?: ((err: unknown, ctx: BuiltinModuleContext, msg?: BuiltinMessage) => Promise<void> | void) | undefined;
 }
 
 export interface EmojiReactPolicy {

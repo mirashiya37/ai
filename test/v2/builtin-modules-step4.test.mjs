@@ -1,0 +1,519 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import {
+	createMfmService,
+	createRenderService,
+	createRepositories,
+	CustomEmojiCatalogService,
+	EventRouter,
+	FakeJstClock,
+	LlmService,
+	MisskeyClient,
+	MisskeyStream,
+	openDatabase,
+	Scheduler,
+} from '../../built-v2/core/index.js';
+import { AiRuntime } from '../../built-v2/builtin/runtime/index.js';
+import { genMaze as genMazeV2 } from '../../built-v2/builtin/modules/maze/gen-maze.js';
+import { renderMazeWithMeta } from '../../built-v2/builtin/modules/maze/render-maze.js';
+import { createMazeModule } from '../../built-v2/builtin/modules/maze/index.js';
+import { renderChart } from '../../built-v2/builtin/modules/chart/render-chart.js';
+import { createChartModule } from '../../built-v2/builtin/modules/chart/index.js';
+import { createKeywordModule } from '../../built-v2/builtin/modules/keyword/index.js';
+import { createCheckCustomEmojisModule } from '../../built-v2/builtin/modules/check-custom-emojis/index.js';
+import { createEmojiReactModule } from '../../built-v2/builtin/modules/emoji-react/index.js';
+import { createAiChatModule, normalizeGeminiModelName } from '../../built-v2/builtin/modules/aichat/index.js';
+import { genMaze as genMazeLegacy } from '../../built/modules/maze/gen-maze.js';
+
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function createHarness(options = {}) {
+	const db = openDatabase({ filePath: ':memory:' });
+	const repos = createRepositories(db);
+	const clock = new FakeJstClock(options.nowMs ?? Date.parse('2026-12-22T22:00:00+09:00'));
+
+	const apiCalls = [];
+	const uploads = [];
+	let noteSeq = 1;
+	const client = new MisskeyClient({
+		apiUrl: 'https://example.test/api',
+		token: 't',
+		fetchFn: async (url, init) => {
+			const endpoint = String(url).replace('https://example.test/api/', '');
+			if (endpoint === 'drive/files/create') {
+				uploads.push({ endpoint });
+				return new Response(JSON.stringify({ id: `file-${uploads.length}`, name: 'img.png', type: 'image/png', url: 'https://example.test/f.png' }), { status: 200 });
+			}
+			const body = init?.body ? JSON.parse(String(init.body)) : {};
+			apiCalls.push({ endpoint, body });
+
+			if (options.onApi) {
+				const custom = options.onApi(endpoint, body);
+				if (custom !== undefined) return custom;
+			}
+			if (endpoint === 'notes/create') {
+				return new Response(
+					JSON.stringify({ createdNote: { id: `bot-note-${noteSeq++}`, text: body.text ?? null } }),
+					{ status: 200 },
+				);
+			}
+			return new Response(JSON.stringify({}), { status: 200 });
+		},
+	});
+
+	const sockets = [];
+	const stream = new MisskeyStream({
+		wsUrl: 'wss://example.test',
+		token: 't',
+		webSocketFactory: () => {
+			const ws = new EventEmitter();
+			ws.readyState = 1;
+			ws.sent = [];
+			ws.send = (d) => ws.sent.push(JSON.parse(d));
+			ws.close = () => {
+				ws.readyState = 3;
+				ws.emit('close');
+			};
+			sockets.push(ws);
+			queueMicrotask(() => ws.emit('open'));
+			return ws;
+		},
+	});
+
+	const router = new EventRouter({
+		contexts: repos.contexts,
+		selfUserId: 'bot',
+		onReact: async (noteId, reaction) => {
+			await client.api('notes/reactions/create', { noteId, reaction });
+		},
+		sleepFn: async () => {},
+	});
+	const scheduler = new Scheduler({ clock, kv: repos.kv, timers: repos.timers, timerPollMs: 60_000, dailyPollMs: 60_000 });
+	const logs = [];
+
+	const runtime = new AiRuntime({
+		account: { id: 'bot', name: '藍', username: 'ai', host: null },
+		version: '2.0.0-base',
+		config: {
+			host: 'https://example.test',
+			wsUrl: 'wss://example.test',
+			apiUrl: 'https://example.test/api',
+			i: 't',
+			master: 'masteruser',
+			serverName: 'テスト鯖',
+			memoryDir: 'data',
+			sudachi: 'sudachipy',
+			notingEnabled: true,
+			chartEnabled: options.chartEnabled ?? true,
+			keywordEnabled: options.keywordEnabled ?? true,
+			reversiEnabled: false,
+			serverMonitoring: false,
+			checkEmojisEnabled: options.checkEmojisEnabled ?? true,
+			geminiProApiKey: options.geminiProApiKey,
+			prompt: 'あなたは藍です。',
+			aichatRandomTalkEnabled: false,
+			aichatRandomTalkProbability: 0.02,
+			aichatRandomTalkIntervalMinutes: 720,
+			aichatGroundingWithGoogleSearchAlwaysEnabled: false,
+		},
+		client,
+		stream,
+		db,
+		repos,
+		router,
+		scheduler,
+		clock,
+		mfm: createMfmService(),
+		morph: options.morph ?? { tokenize: async () => [] },
+		render: createRenderService(),
+		llm: options.llm ?? new LlmService(),
+		emojiCatalog: new CustomEmojiCatalogService({ client, clock }),
+		extensions: options.extensions,
+		logger: (m) => logs.push(m),
+		sleepFn: async () => {},
+		refreshUserOnMessage: false,
+	});
+
+	const emitChannel = (channelName, type, body) => {
+		const ws = sockets[0];
+		const conn = ws.sent.find((m) => m.type === 'connect' && m.body.channel === channelName);
+		assert.ok(conn, `channel ${channelName} should be connected`);
+		ws.emit('message', JSON.stringify({ type: 'channel', body: { id: conn.body.id, type, body } }));
+	};
+
+	const sendMention = async (id, text, extra = {}) => {
+		emitChannel('main', 'mention', {
+			id,
+			createdAt: '2026-12-22T13:00:00.000Z',
+			userId: extra.userId ?? 'u1',
+			user: extra.user ?? { id: 'u1', name: 'Alice', username: 'alice', host: null },
+			text,
+			cw: null,
+			visibility: 'public',
+			replyId: extra.replyId ?? null,
+			renoteId: null,
+		});
+		await new Promise((r) => setTimeout(r, 25));
+	};
+
+	return { runtime, repos, clock, scheduler, apiCalls, uploads, logs, emitChannel, sendMention };
+}
+
+test('maze 回帰: genMaze が現行 built/ と同一 seed で盤面完全一致 & Skia renderMaze が PNG を生成', () => {
+	const seeds = ['2026-11-22', '2026-0-1', 'seed-alpha'];
+	for (const seed of seeds) {
+		assert.deepEqual(genMazeV2(seed), genMazeLegacy(seed));
+		assert.deepEqual(genMazeV2(seed, 'veryEasy'), genMazeLegacy(seed, 'veryEasy'));
+		assert.deepEqual(genMazeV2(seed, 'easy'), genMazeLegacy(seed, 'easy'));
+	}
+
+	const render = createRenderService();
+	const maze = genMazeV2('2026-11-22', 'veryEasy');
+	const out1 = renderMazeWithMeta('2026-11-22', maze, render, { imageSize: 512, margin: 32 });
+	const out2 = renderMazeWithMeta('2026-11-22', maze, render, { imageSize: 512, margin: 32 });
+	assert.deepEqual(out1.buffer.subarray(0, 8), PNG_SIG);
+	assert.deepEqual(out1.meta, out2.meta);
+});
+
+test('chart Skia 描画 + maze/chart 定時投稿とメンション応答', async () => {
+	const render = createRenderService();
+	const png = renderChart(
+		{
+			title: '@aliceさんの投稿数',
+			datasets: [
+				{ data: [1, 3, 5, 2, 4] },
+				{ data: [0, 1, 2, 1, 0] },
+			],
+		},
+		render,
+	);
+	assert.deepEqual(png.subarray(0, 8), PNG_SIG);
+
+	const h = createHarness({
+		nowMs: Date.parse('2026-12-22T22:00:00+09:00'),
+		extensions: {
+			scheduleOverrides: { 'chart.daily-notes': 22 },
+		},
+		onApi: (ep) => {
+			if (ep === 'charts/notes') {
+				return new Response(
+					JSON.stringify({ local: { diffs: { normal: [1, 2, 3], reply: [0, 1, 0], renote: [1, 1, 2] } } }),
+					{ status: 200 },
+				);
+			}
+			return undefined;
+		},
+	});
+	try {
+		h.runtime.registerModules([
+			createMazeModule({ replyDelayMs: 10, renderOptions: { imageSize: 256, margin: 16 } }),
+			createChartModule({ rng: () => 0.5 }),
+		]);
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: ['maze', 'chart'] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 40));
+
+		// 22時台なので maze(既定22時) + chart(override 22時) の2枚がアップロード・投稿される
+		assert.equal(h.uploads.length, 2);
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text?.includes('#AiMaze')));
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text?.includes('インスタンスの投稿数')));
+
+		// メンションで迷路・チャート
+		await h.sendMention('mz1', '@ai 接待迷路');
+		await h.sendMention('ch1', '@ai チャート');
+		await new Promise((r) => setTimeout(r, 40));
+		assert.equal(h.uploads.length, 4);
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('keyword: 固有名詞学習・MFM無害化・形態素解析エラー時の安全ログ停止', async () => {
+	let shouldFailMorph = false;
+	const h = createHarness({
+		keywordEnabled: true,
+		morph: {
+			tokenize: async () => {
+				if (shouldFailMorph) throw new Error('sudachipy not found');
+				return [[['@evil東京', '名詞', '固有名詞', '地域', '*', '*', '*', '*', 'トウキョウ']]];
+			},
+		},
+		onApi: (ep) => {
+			if (ep === 'notes/local-timeline') {
+				return new Response(
+					JSON.stringify([
+						{ id: 'tl-1', userId: 'u2', text: '@evil東京に行った', cw: null, visibility: 'public', replyId: null, renoteId: null, createdAt: '', user: { id: 'u2', username: 'bob', name: 'Bob', host: null } },
+					]),
+					{ status: 200 },
+				);
+			}
+			return undefined;
+		},
+		extensions: {
+			keywordPolicy: { minIntervalMs: 15, maxIntervalMs: 15 },
+		},
+	});
+	try {
+		h.runtime.registerModule(createKeywordModule({ rng: () => 0 }));
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: ['keyword'], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 40));
+
+		// 学習されて MFM 無害化(@ -> ＠)されて投稿される
+		const learned = h.repos.keywords.listAllKeywords();
+		assert.equal(learned.length, 1);
+		assert.equal(learned[0].keyword, '@evil東京');
+		const postCall = h.apiCalls.find((c) => c.endpoint === 'notes/create' && c.body.text?.includes('覚えました'));
+		assert.ok(postCall);
+		assert.ok(!postCall.body.text.includes('@evil'));
+
+		// 形態素解析エラーでもクラッシュせずログ出力
+		shouldFailMorph = true;
+		await new Promise((r) => setTimeout(r, 35));
+		assert.ok(h.logs.some((l) => l.includes('Morphological analysis failed')));
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('check-custom-emojis & emoji-react: 初回reverse順序・sinceIdページング・エラー返信・HTLリアクション', async () => {
+	let emojiMode = 'initial';
+	const h = createHarness({
+		nowMs: Date.parse('2026-12-22T12:00:00+09:00'),
+		checkEmojisEnabled: true,
+		onApi: (ep, body) => {
+			if (ep === 'admin/emoji/list') {
+				if (emojiMode === 'error') {
+					return new Response(JSON.stringify({ error: { code: 'PERMISSION_DENIED' } }), { status: 403 });
+				}
+				if (emojiMode === 'initial') {
+					// sinceId 無しは新しい順で返る: e2(新), e1(古)
+					assert.equal(body.sinceId, undefined);
+					assert.equal(body.limit, 5);
+					return new Response(JSON.stringify([{ id: 'e2', name: 'inu' }, { id: 'e1', name: 'neko' }]), { status: 200 });
+				}
+				if (emojiMode === 'empty') {
+					return new Response(JSON.stringify([]), { status: 200 });
+				}
+				if (emojiMode === 'paged') {
+					assert.equal(body.sinceId, 'e2');
+					const batch = Array.from({ length: 25 }, (_, i) => ({ id: `p${i + 1}`, name: `em${i + 1}` }));
+					return new Response(JSON.stringify(batch), { status: 200 });
+				}
+			}
+			return undefined;
+		},
+	});
+	try {
+		h.runtime.registerModules([
+			createCheckCustomEmojisModule({ sleepFn: async () => {} }),
+			createEmojiReactModule({ reactDelayMs: 5 }),
+		]);
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: ['check-custom-emojis'] },
+			passiveOnly: ['emoji-react'],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+
+		// 初回: 新しい順 [e2, e1] を reverse して [e1, e2] 順で返信し、最新 ID 'e2' を lastEmoji に保存する
+		await h.sendMention('ce1', '@ai カスタム絵文字チェック');
+		const firstReply = h.apiCalls.find((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ce1');
+		assert.ok(firstReply);
+		assert.ok(firstReply.body.text.indexOf(':neko:') < firstReply.body.text.indexOf(':inu:'));
+		assert.equal(h.repos.kv.get('lastEmoji', 'root').id, 'e2');
+
+		// 0件時は依頼者に返信
+		emojiMode = 'empty';
+		await h.sendMention('ce2', '@ai カスタム絵文字チェック');
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ce2' && c.body.text?.includes('追加されて')));
+
+		// sinceId 続き取得 + 25件の20件分割投稿で公開範囲(followers->specified)と返信チェーンを引き継ぐ
+		emojiMode = 'paged';
+		const beforePagedIdx = h.apiCalls.length;
+		h.emitChannel('main', 'mention', {
+			id: 'ce-paged',
+			createdAt: '2026-12-22T13:00:00.000Z',
+			userId: 'u1',
+			user: { id: 'u1', name: 'Alice', username: 'alice', host: null },
+			text: '@ai カスタム絵文字チェック',
+			cw: null,
+			visibility: 'followers',
+			replyId: null,
+			renoteId: null,
+		});
+		await new Promise((r) => setTimeout(r, 40));
+		const pagedPosts = h.apiCalls.slice(beforePagedIdx).filter((c) => c.endpoint === 'notes/create');
+		assert.equal(pagedPosts.length, 2);
+		assert.equal(pagedPosts[0].body.visibility, 'specified');
+		assert.equal(pagedPosts[1].body.visibility, 'specified');
+		assert.deepEqual(pagedPosts[1].body.visibleUserIds, ['u1']);
+		assert.ok(pagedPosts[1].body.replyId && pagedPosts[1].body.replyId !== 'ce-paged');
+		assert.ok(pagedPosts[0].body.text.includes('(1/2)'));
+		assert.ok(pagedPosts[1].body.text.includes('(2/2)'));
+		assert.equal(h.repos.kv.get('lastEmoji', 'root').id, 'p25');
+
+		// エラー時も依頼者に返信
+		emojiMode = 'error';
+		await h.sendMention('ce3', '@ai カスタム絵文字チェック');
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ce3' && c.body.text?.includes('read:admin:emoji')));
+
+		// emoji-react: ✊ -> 🖐 (即座) / 複数種類はキャンセル / ぴざ -> 🍕
+		h.emitChannel('homeTimeline', 'note', { id: 'htl-1', text: '✊', reply: null, userId: 'u2', user: { id: 'u2', username: 'b', name: 'B', host: null }, cw: null, visibility: 'public', replyId: null, renoteId: null, createdAt: '' });
+		h.emitChannel('homeTimeline', 'note', { id: 'htl-2', text: ':a: :b:', reply: null, userId: 'u2', user: { id: 'u2', username: 'b', name: 'B', host: null }, cw: null, visibility: 'public', replyId: null, renoteId: null, createdAt: '' });
+		h.emitChannel('homeTimeline', 'note', { id: 'htl-3', text: 'ぴざ食べたい', reply: null, userId: 'u2', user: { id: 'u2', username: 'b', name: 'B', host: null }, cw: null, visibility: 'public', replyId: null, renoteId: null, createdAt: '' });
+		await new Promise((r) => setTimeout(r, 30));
+
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/reactions/create' && c.body.noteId === 'htl-1' && c.body.reaction === '🖐'));
+		assert.equal(h.apiCalls.some((c) => c.endpoint === 'notes/reactions/create' && c.body.noteId === 'htl-2'), false);
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/reactions/create' && c.body.noteId === 'htl-3' && c.body.reaction === '🍕'));
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('aichat: Gemini応答・履歴引き継ぎ＆旧URLモデル名正規化・タイムアウト後の同スレッド再開', async () => {
+	const llmRequests = [];
+	const llmUrls = [];
+	const llm = new LlmService({
+		fetchFn: async (url, init) => {
+			llmUrls.push(String(url));
+			const body = JSON.parse(String(init.body));
+			llmRequests.push(body);
+			const replyText = `応答#${llmRequests.length}`;
+			return new Response(
+				JSON.stringify({ candidates: [{ content: { parts: [{ text: replyText }] }, finishReason: 'STOP' }] }),
+				{ status: 200 },
+			);
+		},
+	});
+
+	const h = createHarness({
+		geminiProApiKey: 'test-key-secret',
+		llm,
+		onApi: (ep, body) => {
+			if (ep === 'notes/conversation') {
+				if (body.noteId === 'ac2') return new Response(JSON.stringify([{ id: 'bot-note-1' }]), { status: 200 });
+				if (body.noteId === 'ac3') return new Response(JSON.stringify([{ id: 'bot-note-2' }]), { status: 200 });
+				if (body.noteId === 'ac-legacy') return new Response(JSON.stringify([{ id: 'legacy-bot-note' }]), { status: 200 });
+				return new Response(JSON.stringify([]), { status: 200 });
+			}
+			if (ep === 'notes/show') {
+				return new Response(JSON.stringify({ id: body.noteId, files: [] }), { status: 200 });
+			}
+			return undefined;
+		},
+	});
+	try {
+		h.runtime.registerModule(createAiChatModule({ threadTimeoutMs: 10_000 }));
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: [], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+
+		// 1往復目
+		await h.sendMention('ac1', '@ai aichat こんにちは');
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text?.includes('応答#1')));
+		assert.ok(h.repos.aichat.getByPostId('bot-note-1'));
+
+		// 2往復目(contextHook で旧レコード削除＆新レコード作成)
+		await h.sendMention('ac2', '@ai 続きの話', { replyId: 'bot-note-1' });
+		assert.equal(llmRequests.length, 2);
+		assert.equal(llmRequests[1].contents.length, 3);
+		assert.equal(h.repos.aichat.getByPostId('bot-note-1'), undefined);
+		assert.ok(h.repos.aichat.getByPostId('bot-note-2'));
+
+		// タイムアウトでコンテキストと履歴レコードの両方が削除される
+		h.clock.advanceMs(15_000);
+		await h.scheduler.tickTimers();
+		assert.equal(h.repos.contexts.listAll().length, 0);
+		assert.equal(h.repos.aichat.getByPostId('bot-note-2'), undefined);
+
+		// タイムアウト後に同じスレッドで改めて aichat メンションすると再応答できる
+		await h.sendMention('ac3', '@ai aichat もう一回', { replyId: 'bot-note-2' });
+		assert.equal(llmRequests.length, 3);
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ac3' && c.body.text?.includes('応答#3')));
+
+		// 旧 URL 形式の api を持つ移行レコードを引き継いでもモデル名が正規化される
+		h.repos.aichat.upsert({
+			postId: 'legacy-bot-note',
+			userId: 'u1',
+			type: 'gemini',
+			fromMention: true,
+			api: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+			grounding: false,
+			history: [{ role: 'user', content: '旧質問' }, { role: 'model', content: '旧応答' }],
+			createdAt: h.clock.nowMs(),
+		});
+		h.repos.contexts.upsert({
+			id: 'ctx-legacy',
+			isChat: false,
+			noteId: 'legacy-bot-note',
+			userId: null,
+			module: 'aichat',
+			key: 'legacy-bot-note',
+			data: undefined,
+			expiresAt: null,
+			createdAt: h.clock.nowMs(),
+		});
+		await h.sendMention('ac-legacy', '@ai 移行後の続き', { replyId: 'legacy-bot-note' });
+		assert.equal(llmUrls[3], 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('aichat: normalizeGeminiModelName 単体テスト & checkAccess 拒否時に二重返信しない', async () => {
+	assert.equal(
+		normalizeGeminiModelName('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'),
+		'gemini-2.5-flash',
+	);
+	assert.equal(normalizeGeminiModelName('gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite');
+	assert.equal(normalizeGeminiModelName('https://example.test/invalid'), undefined);
+	assert.equal(normalizeGeminiModelName(null), undefined);
+
+	let fallbackCalled = false;
+	const h = createHarness({
+		geminiProApiKey: 'test-key-secret',
+		extensions: {
+			aichatPolicy: {
+				checkAccess: () => ({ allowed: false, reply: 'ローカル限定です' }),
+			},
+		},
+	});
+	try {
+		h.runtime.registerModules([
+			createAiChatModule(),
+			{
+				name: 'fallback-after-aichat',
+				install: () => ({
+					mentionHook: async () => {
+						fallbackCalled = true;
+						return true;
+					},
+				}),
+			},
+		]);
+		h.runtime.start({
+			stages: {
+				SYSTEM_MASTER: [],
+				PRE_TALK_FEATURE: ['aichat'],
+				NATURAL_TALK: ['fallback-after-aichat'],
+				POST_TALK_FEATURE: [],
+			},
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+
+		await h.sendMention('ac-deny', '@ai aichat こんにちは');
+		assert.equal(fallbackCalled, false, 'checkAccess with reply must stop fallback to prevent double reply');
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text === 'ローカル限定です'));
+	} finally {
+		await h.runtime.stop();
+	}
+});

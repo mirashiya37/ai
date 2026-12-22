@@ -1,0 +1,447 @@
+import type {
+	AiChatHistoryMessage,
+	AiChatHistoryRecord,
+	AiModule,
+	GeminiContent,
+	GeminiPart,
+	InstalledHooks,
+	Note,
+} from '../../../core/index.js';
+import type { BuiltinMessage, BuiltinModuleContext } from '../../runtime/index.js';
+
+const KIGO = '&';
+const TYPE_GEMINI = 'gemini';
+const GEMINI_PRO = 'gemini-pro';
+const GEMINI_FLASH = 'gemini-flash';
+const GROUNDING_TARGET = 'ggg';
+
+const DEFAULT_FLASH_MODEL = 'gemini-2.5-flash';
+const DEFAULT_PRO_MODEL = 'gemini-1.5-pro';
+const THREAD_TIMEOUT_MS = 30 * 60 * 1000;
+
+interface Base64Attachment {
+	readonly type: string;
+	readonly base64: string;
+}
+
+interface AiChatTimeoutData {
+	readonly id: string;
+}
+
+export interface AiChatModuleOptions {
+	readonly rng?: (() => number) | undefined;
+	readonly threadTimeoutMs?: number | undefined;
+}
+
+/**
+ * 移行レコードの api フィールド(旧形式のフル URL)またはモデル名からモデル識別子を抽出する。
+ */
+export function normalizeGeminiModelName(api: string | null | undefined): string | undefined {
+	if (!api) return undefined;
+	const urlMatch = api.match(/\/models\/([^:/?]+):generateContent/i);
+	if (urlMatch?.[1]) {
+		return urlMatch[1];
+	}
+	if (/^https?:\/\//i.test(api)) {
+		return undefined;
+	}
+	return api;
+}
+
+function extractGroundingSuffix(raw: unknown): string {
+	if (!raw || typeof raw !== 'object') return '';
+	const candidates = (raw as { candidates?: unknown[] }).candidates;
+	const first = candidates?.[0] as {
+		groundingMetadata?: {
+			groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+			webSearchQueries?: string[];
+		};
+	} | undefined;
+	const meta = first?.groundingMetadata;
+	if (!meta) return '';
+
+	let out = '';
+	if (Array.isArray(meta.groundingChunks)) {
+		const max = Math.min(3, meta.groundingChunks.length);
+		for (let i = 0; i < max; i++) {
+			const web = meta.groundingChunks[i]?.web;
+			if (web?.uri && web?.title) {
+				out += `参考(${i + 1}): [${web.title}](${web.uri})\n`;
+			}
+		}
+	}
+	if (Array.isArray(meta.webSearchQueries) && meta.webSearchQueries.length > 0) {
+		out += `検索ワード: ${meta.webSearchQueries.join(',')}\n`;
+	}
+	return out;
+}
+
+export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<BuiltinModuleContext> {
+	const rng = options.rng ?? Math.random;
+	const threadTimeoutMs = options.threadTimeoutMs ?? THREAD_TIMEOUT_MS;
+
+	return {
+		name: 'aichat',
+		install(ctx): InstalledHooks {
+			const policy = ctx.extensions.aichatPolicy;
+
+			// 起動時に期限切れの古い履歴を掃除する
+			ctx.repos.aichat.deleteOlderThan(ctx.clock.nowMs() - threadTimeoutMs * 2);
+
+			const fetchNoteAttachments = async (noteId: string): Promise<Base64Attachment[]> => {
+				const noteData = await ctx.client.api<
+					Note & { files?: Array<{ type?: string; name?: string; thumbnailUrl?: string; url?: string }> }
+				>('notes/show', { noteId });
+
+				const out: Base64Attachment[] = [];
+				if (!Array.isArray(noteData?.files)) return out;
+
+				for (const f of noteData.files) {
+					let fileType = f.type;
+					if (fileType === 'application/octet-stream' || fileType === 'application/xml') {
+						fileType = 'text/plain';
+					}
+					const fileUrl = f.thumbnailUrl || f.url;
+					if (!fileType || !fileUrl) continue;
+
+					try {
+						const buf = await ctx.downloadBuffer(fileUrl);
+						out.push({ type: fileType, base64: buf.toString('base64') });
+					} catch (err) {
+						ctx.log('aichat', `Failed to download attachment: ${String(err)}`);
+					}
+				}
+				return out;
+			};
+
+			const generateByGemini = async (params: {
+				question: string;
+				model: string;
+				apiKey: string;
+				friendName: string;
+				fromMention: boolean;
+				grounding: boolean;
+				history: readonly AiChatHistoryMessage[];
+				files: readonly Base64Attachment[];
+			}): Promise<string> => {
+				const p = ctx.clock.jstParts();
+				const nowStr = `${p.year}/${String(p.month1).padStart(2, '0')}/${String(p.day).padStart(2, '0')} ${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
+
+				let systemText =
+					(ctx.config.prompt ?? '') +
+					`また、現在日時は${nowStr}であり、これは回答の参考にし、時刻を聞かれるまで時刻情報は提供しないこと(なお、他の日時は無効とすること)。` +
+					`なお、会話相手の名前は${params.friendName}とする。`;
+
+				if (!params.fromMention) {
+					systemText +=
+						'これらのメッセージは、あなたに対するメッセージではないことを留意し、返答すること(会話相手は突然話しかけられた認識している)。';
+				}
+				if (params.grounding) {
+					systemText += '返答のルール2:Google search with grounding.';
+				}
+				if (policy?.preparePrompt) {
+					systemText = await policy.preparePrompt(systemText, ctx);
+				}
+
+				const parts: GeminiPart[] = [{ text: params.question }];
+				for (const file of params.files) {
+					parts.push({
+						inlineData: { mimeType: file.type, data: file.base64 },
+					});
+				}
+
+				const contents: GeminiContent[] = params.history.map((h) => ({
+					role: h.role === 'model' ? 'model' : 'user',
+					parts: [{ text: h.content }],
+				}));
+				contents.push({ role: 'user', parts });
+
+				try {
+					const res = await ctx.llm.generateContent({
+						apiKey: params.apiKey,
+						model: params.model,
+						contents,
+						systemInstruction: { role: 'system', parts: [{ text: systemText }] },
+						...(params.grounding ? { tools: [{ google_search: {} }] } : {}),
+					});
+					const suffix = extractGroundingSuffix(res.raw);
+					return res.text + suffix;
+				} catch (err) {
+					ctx.log('aichat', `Gemini call failed: ${String(err)}`);
+					return '';
+				}
+			};
+
+			const handleAiChat = async (
+				exist: AiChatHistoryRecord,
+				msg: BuiltinMessage,
+			): Promise<{ handled: boolean; reacted: boolean }> => {
+				if (policy?.checkAccess) {
+					const access = policy.checkAccess(msg, ctx);
+					if (!access.allowed) {
+						if (access.reply) {
+							void msg.reply(access.reply);
+						}
+						return { handled: access.handled ?? Boolean(access.reply), reacted: false };
+					}
+				}
+
+				const extractedText = msg.extractedText;
+				if (!extractedText) return { handled: false, reacted: false };
+
+				let requestedVariant: string | undefined;
+				let reKigoType = new RegExp(`${KIGO}${exist.type}`, 'i');
+				if (msg.includes([KIGO + GEMINI_FLASH])) {
+					requestedVariant = GEMINI_FLASH;
+					reKigoType = new RegExp(`${KIGO}${GEMINI_FLASH}`, 'i');
+				} else if (msg.includes([KIGO + GEMINI_PRO])) {
+					requestedVariant = GEMINI_PRO;
+					reKigoType = new RegExp(`${KIGO}${GEMINI_PRO}`, 'i');
+				}
+
+				const grounding =
+					Boolean(exist.grounding) ||
+					msg.includes([GROUNDING_TARGET]) ||
+					(exist.fromMention && ctx.config.aichatGroundingWithGoogleSearchAlwaysEnabled);
+
+				const friend = ctx.lookupFriend(msg.userId);
+				const friendName = friend?.name ?? msg.user.name ?? msg.user.username;
+
+				const question = extractedText
+					.replace(/aichat/i, '')
+					.replace(reKigoType, '')
+					.replace(GROUNDING_TARGET, '')
+					.trim();
+
+				if (exist.type !== TYPE_GEMINI) {
+					void msg.reply(ctx.serifs.aichat.nothing(exist.type));
+					return { handled: false, reacted: false };
+				}
+
+				const apiKey = ctx.config.geminiProApiKey;
+				if (!apiKey) {
+					void msg.reply(ctx.serifs.aichat.nothing(exist.type));
+					return { handled: false, reacted: false };
+				}
+
+				const previousModel = normalizeGeminiModelName(exist.api);
+				const model = policy?.resolveModel
+					? policy.resolveModel(requestedVariant, previousModel, ctx)
+					: requestedVariant === GEMINI_PRO
+						? DEFAULT_PRO_MODEL
+						: requestedVariant === GEMINI_FLASH
+							? DEFAULT_FLASH_MODEL
+							: (previousModel ?? DEFAULT_FLASH_MODEL);
+
+				const files = msg.isChat ? [] : await fetchNoteAttachments(msg.id);
+				let text = await generateByGemini({
+					question,
+					model,
+					apiKey,
+					friendName,
+					fromMention: exist.fromMention,
+					grounding,
+					history: exist.history,
+					files,
+				});
+
+				if (!text) {
+					void msg.reply(ctx.serifs.aichat.error(exist.type));
+					return { handled: false, reacted: false };
+				}
+
+				if (policy?.postProcessReply) {
+					text = await policy.postProcessReply(text, ctx);
+				}
+
+				const reply = (await msg.reply(ctx.serifs.aichat.post(text, exist.type))) as Note | undefined;
+				if (!reply?.id) return { handled: true, reacted: true };
+
+				const nextHistory: AiChatHistoryMessage[] = [
+					...exist.history,
+					{ role: 'user', content: question },
+					{ role: 'model', content: text },
+				];
+				while (nextHistory.length > 10) nextHistory.shift();
+
+				ctx.repos.aichat.upsert({
+					postId: reply.id,
+					userId: msg.userId,
+					type: exist.type,
+					fromMention: exist.fromMention,
+					api: model,
+					grounding,
+					history: nextHistory,
+					createdAt: ctx.clock.nowMs(),
+				});
+
+				ctx.subscribeReply('aichat', reply.id, msg.isChat, msg.isChat ? msg.userId : reply.id);
+				ctx.scheduleTimer('aichat', threadTimeoutMs, { id: reply.id } satisfies AiChatTimeoutData);
+				return { handled: true, reacted: true };
+			};
+
+			if (ctx.config.aichatRandomTalkEnabled) {
+				const intervalMs = ctx.config.aichatRandomTalkIntervalMinutes * 60 * 1000;
+				ctx.scheduler.registerIntervalJob('aichat.random-talk', {
+					minMs: intervalMs,
+					maxMs: intervalMs,
+					onRun: async () => {
+						if (!ctx.config.geminiProApiKey) return;
+						const tl = await ctx.client.api<Note[]>('notes/local-timeline', { limit: 30 });
+						const candidates = tl.filter(
+							(n) =>
+								n.userId !== ctx.account.id &&
+								n.text != null &&
+								n.replyId == null &&
+								n.renoteId == null &&
+								n.cw == null &&
+								(n.files?.length ?? 0) === 0 &&
+								!n.user.isBot,
+						);
+						if (candidates.length === 0) return;
+
+						const chosen = candidates[Math.floor(rng() * candidates.length)];
+						if (!chosen) return;
+						if (ctx.repos.aichat.getByPostId(chosen.id)) return;
+
+						const children = await ctx.client
+							.api<Array<{ id: string }>>('notes/children', { noteId: chosen.id })
+							.catch(() => []);
+						if (Array.isArray(children) && children.some((m) => ctx.repos.aichat.getByPostId(m.id))) {
+							return;
+						}
+
+						const conv = await ctx.client
+							.api<Array<{ id: string }>>('notes/conversation', { noteId: chosen.id })
+							.catch(() => []);
+						if (Array.isArray(conv) && conv.some((m) => ctx.repos.aichat.getByPostId(m.id))) {
+							return;
+						}
+
+						if (rng() >= ctx.config.aichatRandomTalkProbability) return;
+
+						const friend = ctx.lookupFriend(chosen.userId);
+						if (!friend || friend.love < 7) return;
+
+						const usedModel = policy?.resolveModel
+							? policy.resolveModel(undefined, undefined, ctx)
+							: DEFAULT_FLASH_MODEL;
+						const resText = await generateByGemini({
+							question: chosen.text ?? '',
+							model: usedModel,
+							apiKey: ctx.config.geminiProApiKey,
+							friendName: friend.name ?? chosen.user.name ?? chosen.user.username,
+							fromMention: false,
+							grounding: false,
+							history: [],
+							files: [],
+						});
+						if (!resText) return;
+
+						const finalText = policy?.postProcessReply ? await policy.postProcessReply(resText, ctx) : resText;
+						const posted = await ctx.post({
+							replyId: chosen.id,
+							text: ctx.serifs.aichat.post(finalText, TYPE_GEMINI),
+						});
+						ctx.repos.aichat.upsert({
+							postId: posted.id,
+							userId: chosen.userId,
+							type: TYPE_GEMINI,
+							fromMention: false,
+							api: usedModel,
+							grounding: false,
+							history: [
+								{ role: 'user', content: chosen.text ?? '' },
+								{ role: 'model', content: finalText },
+							],
+							createdAt: ctx.clock.nowMs(),
+						});
+						ctx.subscribeReply('aichat', posted.id, false, posted.id);
+						ctx.scheduleTimer('aichat', threadTimeoutMs, { id: posted.id } satisfies AiChatTimeoutData);
+					},
+				});
+			}
+
+			return {
+				mentionHook: async (rawMsg) => {
+					const msg = rawMsg as BuiltinMessage;
+					if (!msg.includes(['aichat'])) return false;
+
+					ctx.log('aichat', 'AiChat requested');
+					if (!msg.isChat) {
+						const conv = await ctx.client
+							.api<Array<{ id: string }>>('notes/conversation', { noteId: msg.id })
+							.catch(() => []);
+						if (Array.isArray(conv) && conv.some((m) => ctx.repos.aichat.getByPostId(m.id))) {
+							return false;
+						}
+					}
+
+					const history: AiChatHistoryMessage[] = [];
+					if (msg.quoteId) {
+						const quoted = await ctx.client
+							.api<Note>('notes/show', { noteId: msg.quoteId })
+							.catch(() => null);
+						if (quoted?.text) {
+							history.push({
+								role: 'user',
+								content: `ユーザーが与えた前情報である、引用された文章: ${quoted.text}`,
+							});
+						}
+					}
+
+					const current: AiChatHistoryRecord = {
+						postId: msg.id,
+						userId: msg.userId,
+						type: TYPE_GEMINI,
+						fromMention: true,
+						api: null,
+						grounding: null,
+						history,
+						createdAt: ctx.clock.nowMs(),
+					};
+
+					const res = await handleAiChat(current, msg);
+					if (!res.handled) return false;
+					return res.reacted ? { reaction: 'like' } : true;
+				},
+
+				contextHook: async (key, rawMsg) => {
+					const msg = rawMsg as BuiltinMessage;
+					if (!msg.text) return false;
+
+					let exist: AiChatHistoryRecord | undefined;
+					if (!msg.isChat) {
+						const conv = await ctx.client
+							.api<Array<{ id: string }>>('notes/conversation', { noteId: msg.id })
+							.catch(() => []);
+						if (Array.isArray(conv)) {
+							for (const m of conv) {
+								exist = ctx.repos.aichat.getByPostId(m.id);
+								if (exist) break;
+							}
+						}
+					} else if (typeof key === 'string') {
+						exist = ctx.repos.aichat.getByPostId(key);
+					}
+
+					if (!exist) return false;
+
+					ctx.unsubscribeReply('aichat', key);
+					ctx.repos.aichat.deleteByPostId(exist.postId);
+
+					const res = await handleAiChat(exist, msg);
+					if (!res.handled) return false;
+					return res.reacted ? { reaction: 'like' } : true;
+				},
+
+				timeoutCallback: async (rawData) => {
+					const data = rawData as AiChatTimeoutData | undefined;
+					if (!data?.id) return;
+					ctx.unsubscribeReply('aichat', data.id);
+					ctx.repos.aichat.deleteByPostId(data.id);
+				},
+			};
+		},
+	};
+}

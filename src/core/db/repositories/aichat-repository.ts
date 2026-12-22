@@ -88,6 +88,13 @@ export class AiChatRepository {
 		return rows.map(rowToRecord);
 	}
 
+	deleteByPostId(postId: string): boolean {
+		const res = this.db.raw
+			.prepare('DELETE FROM aichat_histories WHERE post_id = ?')
+			.run(postId);
+		return Number(res.changes) > 0;
+	}
+
 	deleteOlderThan(cutoffMs: number): number {
 		const res = this.db.raw
 			.prepare('DELETE FROM aichat_histories WHERE created_at < ?')
