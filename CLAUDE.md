@@ -47,16 +47,16 @@
 
 ## 改修の方針(v2 レイヤー境界)
 
-- **ベース層(`src/core/` + `src/builtin/`)と独自拡張層(`src/extensions/`)を厳格に分離する**(Milestone 1 以降。[docs/v2-architecture.md](docs/v2-architecture.md))。
+- **ベース層(`src/core/` + `src/builtin/`)と独自拡張層(`src/extensions/`)を厳格に分離する**([docs/v2-architecture.md](docs/v2-architecture.md))。
   - `src/core/` は `src/builtin/`・`src/extensions/` を import しない。
   - `src/builtin/` は `src/extensions/` を import しない(拡張ポイントのインターフェース経由でのみ連携する)。
   - `src/extensions/` を外しても、`src/core/` + `src/builtin/` だけで「最適化された素の藍(`v2-base`)」としてビルド・テスト・起動できる状態を保つ。
-- ルーティング優先順位(`src/routing.ts`)、定時ジョブ時刻表(`src/schedule.ts`)、設定スキーマ(`src/config.ts`)、DB スキーマ(`src/core/db/`)は宣言的に集約し、全体像を1か所で把握できるようにする(Milestone 1 以降)。
+- ルーティング優先順位(`src/routing.ts`)、定時ジョブ時刻表(`src/schedule.ts`)、設定スキーマ(`src/config.ts`)、DB スキーマ(`src/core/db/`)は宣言的に集約し、全体像を1か所で把握できるようにする。
 - upstream 由来の不具合は、確認のうえで `fix` コミットとして `builtin/` に取り込んでよい。
 - 共通ユーティリティや拡張ロジックを再発明しない。
-  - `src/core/`: `MfmService`(`mfm/index.ts`)、`SudachiMorphService`(`morph/index.ts`)、`RenderService`(`render/index.ts`)、`LlmService`(`llm/index.ts`)、`JstClock`(`clock/index.ts`)、`Scheduler`(`scheduler/index.ts`)、`EventRouter`(`router/index.ts`)
+  - `src/core/`: `MfmService`(`services/mfm-service.ts`)、`SudachiMorphService`(`services/morph-service.ts`)、`RenderService`(`services/render-service.ts`)、`LlmService`(`services/llm-service.ts`)、`JstClock`(`services/jst-clock.ts`)、`CustomEmojiCatalogService`(`services/custom-emoji-catalog.ts`)、`Scheduler`(`scheduler/index.ts`)、`EventRouter`(`router/index.ts`)
   - `src/builtin/runtime/`: `helpers.ts`(`choosePool`, `isMaster`, `incLoveOncePerDay`, `notifyMaster`, `replyWithMention`, `byLove`, `includes`, `or`)、`safe-download.ts`、`friend.ts`、`message.ts`
-  - `src/extensions/`: `vocabulary-ext/`(`token-filter.ts`, `pick-candidate.ts`, `gen-item-with-keyword.ts`, `learn-trend-keywords.ts`)、`trend/`、`talk-ext/`(`nickname.ts`, `reactions.ts`)、`master-nickname/`、`llm-ext/`
+  - `src/extensions/`: `vocabulary-ext/`(`token-filter.ts`, `pick-candidate.ts`, `gen-item-with-keyword.ts`, `learn-trend-keywords.ts`)、`trend/`、`talk-ext/`(`nickname.ts`, `master-nickname-talk.ts`)、`master-nickname/`、`llm-ext/`
 - コミットは機能ごとに分け、日本語で `type(scope): 内容` の形式にする(例: `feat(core): …`、`fix(builtin): …`、`refactor(ext): …`、`test(keyword): …`、`chore: …`)。
   挙動を変える修正(`fix`)と、変えない整理(`refactor`)は、同じコミットに混ぜない。
   本文には変更の理由を書く。
@@ -75,7 +75,7 @@
 - 学習対象の絞り込み(人名の姓・名除外、普通名詞の条件、`EXCLUDED_ADJECTIVES`)は `src/extensions/vocabulary-ext/token-filter.ts`、
   固有名詞と普通名詞の比率制御(`keywordProperRate`)は `src/extensions/vocabulary-ext/pick-candidate.ts` に集約している。
   不適切語句の自動除外は入れず、マスターの `/forget` 運用を前提とする(形容詞のみ `EXCLUDED_ADJECTIVES` で除外)。
-- 外部コマンド(Sudachi)は `src/core/morph/sudachi.ts` の常駐プロセス(`SudachiMorphService`)経由で実行し、大容量入力でもデッドロックしないストリーム処理を保つ。
+- 外部コマンド(Sudachi)は `src/core/services/morph-service.ts` の常駐プロセス(`SudachiMorphService`)経由で実行し、大容量入力でもデッドロックしないストリーム処理を保つ。
 - ルーティング優先順位は `src/routing.ts`(`V2_ROUTING_MANIFEST` / `V2_BASE_ROUTING_MANIFEST`)で宣言的に管理する(`SYSTEM_MASTER`: `core` → `keyword` → `master-nickname` を `talk` より先に配置)。順番を変えない。
 
 ## バージョン
@@ -104,7 +104,6 @@ Gemini(Antigravity) と Claude を連携させて開発を進める。
   - **軽量・高速(Flash)**: コードベース内の簡単な調査、定型作業(`_v`・`docs/changelog.md` の更新、コミット・push、`gh` でのデプロイ確認、軽微な修正)。
 - **Claude**: 実装差分(`git diff` や直近コミット)のクロスレビュー、および藍のセリフ(`src/builtin/serifs.ts` / `src/extensions/serifs-ext.ts` など)の表現・口調調整を担当する。
 - **クロスレビュー**: コミットや push の前に、実装担当とは別モデルで `.agents/skills/cross-review/SKILL.md` の観点に沿ってレビューする。レビュー結果の受け渡しには `.reviews/`(Git 管理外、既定は `.reviews/latest.md`)を使う。
-  - **`v2` の各マイルストーンでは、実装前に詳細設計書を作成してクロスレビューを実施し、ユーザー承認を得てから実装へ進む。**
   - Gemini が実装・設計した場合は、`.agents/skills/cross-review/scripts/claude-review.mjs` で Claude CLI を読み取り専用で自動呼び出しし、**`--archive` を付けてレビュー履歴を `.reviews/` に記録保存する**(`--mode review` / `final` / `serif`)。
   - `Must Fix` と明確な `Should Fix` は Gemini が自動で修正・再テスト・再レビューまで回し(最大2回)、仕様判断(`Nit` の採否など)・設計承認・Docker テスト後の最終 `push` はユーザーに確認する。
 - **同時編集しない**: 同じファイルを両方で同時に編集せず、`git diff` やコミットを区切りにして引き継ぐ。大きな改修は作業ブランチを切って進める。

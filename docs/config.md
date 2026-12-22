@@ -14,7 +14,7 @@
 | `host` | (必須) | Misskey サーバーの URL(`https://` から。末尾の `/` は付けない)。WebSocket と API の URL は、これから作る |
 | `i` | (必須) | 藍として動かすアカウントのアクセストークン。秘密の値 |
 | `master` | なし | マスターのユーザー名(このサーバーのユーザー)。管理コマンド、日次レポート、マスターのあだ名で使う。無ければ、これらは使わない |
-| `serverName` | `このサーバー` | カスタム絵文字チェックの投稿に書く、サーバーの呼び名 |
+| `serverName` | `このサーバー` | 投稿数チャート・よく見かけた言葉ランキング(本文・画像タイトル)・カスタム絵文字チェックの投稿に使う、サーバーの呼び名 |
 | `memoryDir` (`AI_DATA_DIR`) | `data` | 記憶(`ai.db` / 移行元 `memory.json`)の保存先。Docker では `data` にする(書き込めるのは `data/` だけ) |
 
 ## 機能の入り切り
@@ -46,7 +46,7 @@
 | `geminiCustomEmojiEnabled` | 無効(`false`) | `true` で、`aichat`(Gemini) と Gemini 独り言(`noting`)でサーバーのカスタム絵文字を扱う(入力内の絵文字の意味理解・返答への使用・実在チェック) |
 | `geminiCustomEmojiCategories` | `[]`(全カテゴリ) | `geminiCustomEmojiEnabled: true` のとき、出力候補に含めるカスタム絵文字のカテゴリ名の配列(空・未指定なら全カテゴリを対象) |
 | `geminiCustomEmojiIgnoredCategories` | `[]` | `geminiCustomEmojiEnabled: true` のとき、出力候補から除外するカスタム絵文字のカテゴリ名の配列(`geminiCustomEmojiCategories` と併用時は除外を優先。`isSensitive: true` の絵文字は設定にかかわらず常に除外) |
-| `pLaMoApiKey` | なし | PLaMo の API キー。秘密の値 |
+| `pLaMoApiKey` | なし | *(互換維持用)* v2 の `aichat` は Gemini 専用のため実行時は参照しない |
 | `prompt` | 内蔵のプロンプト | aichat のプロンプト(口調や返答のルール)。書けば置き換わる |
 | `promptFile` | なし | aichat のプロンプトを読み込むファイルパス(相対パスは作業ディレクトリ基準。UTF-8・上限 100KB・前後の空白と改行は除く)。読み込めたときは `prompt` より優先し、読み込み失敗・サイズ超過・空ファイルのときはログを出して `prompt`(未設定なら内蔵プロンプト)にフォールバックする。Docker では `data/` の下に置いて `"data/prompt.txt"` のように指定する(または compose で別途マウントする)。ファイルを変えたら Bot を再起動する |
 | `aichatLocalOnly` | 無効(`false`) | `true` のとき、`aichat` コマンドをこのサーバーのローカルユーザーのみに限定する(リモートからの呼び出しは断る) |
@@ -77,12 +77,12 @@
 | `masterRenameMode` | `approval` | 表示名を変える方式。`approval`(マスターが承認してから)、`immediate`(すぐ) |
 | `masterRenameApprovalMinutes` | `60` | 承認を待つ時間(分) |
 
-`masterNickname…` と `masterRename…` の多くは、マスターがチャットの `/nickname` コマンドで変えられる。コマンドで変えた値は、`config.json` より優先する
-(`/nickname reset` で、`config.json` の値に戻る)。詳しくは [nickname.md](nickname.md) の「マスターのあだ名」。
+`masterNickname…` と `masterRename…` の多くは、マスターがチャットの `/nickname` コマンドで変えられる。コマンドで変えた値は、`.env` / `config.json` より優先する
+(`/nickname reset` で、`.env` / `config.json` の値に戻る)。詳しくは [nickname.md](nickname.md) の「マスターのあだ名」。
 
 ## v2 環境変数(`.env`)との対応一覧
 
-v2 では以下の環境変数が `config.json` より優先されます(全38項目、見本は [.env.example](../.env.example))。
+以下の環境変数が `config.json` より優先されます(見本は [.env.example](../.env.example))。
 
 | 環境変数 | `config.json` キー | 環境変数 | `config.json` キー |
 |---|---|---|---|

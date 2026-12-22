@@ -54,11 +54,11 @@
 ## 返信の宛先
 
 あだ名の話への返信(提案・返事・断り・マスターに伝えたという報告など)は、投稿への返信なら、頭に送った人へのメンション(`@ユーザー名`。別のサーバーの人は `@ユーザー名@サーバー`)を付ける
-(`src/utils/reply-with-mention.ts`)。チャットには付けない。マスターへの連絡(承認の問いかけなど、チャットのもの)は対象外。
+(`src/builtin/runtime/helpers.ts` の `replyWithMention`)。チャットには付けない。マスターへの連絡(承認の問いかけなど、チャットのもの)は対象外。
 
 ## 誰のあだ名か
 
-〇〇は、「の」と「あだ名」のあいだの語(20文字まで)。次の順に決める(`src/modules/talk/nickname.ts` の `findAdanaTarget()` と `parseAdanaTarget()`)。
+〇〇は、「の」と「あだ名」のあいだの語(20文字まで)。次の順に決める(`src/extensions/talk-ext/nickname.ts` の `findAdanaTarget()` と `parseAdanaTarget()`)。
 
 | 順 | 〇〇 | 相手 |
 |---|---|---|
@@ -159,7 +159,7 @@
 ### 許可(MiAuth)と検証
 
 - 求める権限は `read:account`(本人の確認)と `write:account`(表示名の変更)だけ。許可を受け取るまで、5秒おきに、最長10分待つ。
-- トークンは `masterNickname` モジュールのデータ(`data/memory.json`)に残す。ログには出さない。
+- トークンは `masterNickname` モジュールのデータ(`data/ai.db`)に残す。ログには出さない。
 - 許可を取り直したときや、`forget` したときも、前の許可は Misskey 側では取り消されない(API では取り消せない)。藍が案内するので、Misskey の設定の「連携」(アクセストークン)から取り消す。
 - **検証**(起動のたびと、受け取ったとき・`check` のとき)。次のどれかなら、**表示名の変更だけを止めて**(藍の本体は動く)、理由をログに残し、マスターにチャットで知らせる(同じ理由は1回だけ)。
   - 持ち主がマスター本人でない(このサーバーの、`master` のユーザーでない)
@@ -206,7 +206,7 @@
 
 ## データの置き場所
 
-どれも `data/memory.json`(藍の記憶)に入る。
+どれも `data/ai.db`(藍の記憶)に入る。
 
 | データ | 置き場所 | 中身 |
 |---|---|---|
@@ -230,10 +230,10 @@
 
 | ファイル | 内容 |
 |---|---|
-| `src/modules/talk/index.ts` | `adana()`(入口と振り分け)、`adanaForSelf`・`adanaForOther`・`adanaForAi`・`adanaForMaster`、`thinkNickname()`(あだ名を考える)、`proposeNickname()`(提案して待ち受ける)、`contextHook()`(返事)、`tellMaster()`(マスターへの連絡) |
-| `src/modules/talk/nickname.ts` | 言葉の一覧、`findAdanaTarget()`・`parseAdanaTarget()`(誰のあだ名か)、`pickNickname()`・`canBeName()`、`startsWithWord()` |
-| `src/modules/talk/master-nickname.ts` | 設定の解釈(`resolveMasterNicknameSettings()`)、制限の判定、`describeRequester()`、`masterLabel()`、`masterMentionVisibility()` |
-| `src/modules/master-nickname/` | `index.ts`(コマンド・承認・表示名の変更)、`commands.ts`(コマンドの解釈)、`token-check.ts`(許可の検証)、`miauth.ts`(許可の受け取り) |
-| `src/utils/neutralize-mfm.ts` | 利用者が書いた文字列を、MFM などにならないようにする |
+| `src/extensions/talk-ext/index.ts` | あだ名依頼の入口と振り分け、本人・ほかの人・藍・マスターのあだ名処理、提案と返事の待ち受け、マスターへの連絡 |
+| `src/extensions/talk-ext/nickname.ts` | 言葉の一覧、`findAdanaTarget()`・`parseAdanaTarget()`(誰のあだ名か)、`pickNickname()`・`canBeName()`、`startsWithWord()` |
+| `src/extensions/talk-ext/master-nickname-talk.ts` | 設定の解釈(`resolveMasterNicknameSettings()`)、制限の判定、`describeRequester()`、`masterLabel()`、`masterMentionVisibility()` |
+| `src/extensions/master-nickname/` | `index.ts`(コマンド・承認・表示名の変更)、`commands.ts`(コマンドの解釈)、`token-check.ts`(許可の検証)、`miauth.ts`(許可の受け取り) |
+| `src/core/services/mfm-service.ts` | 利用者が書いた文字列を、MFM などにならないようにする(`MfmService` / `neutralizeMfm`) |
 
 誰のあだ名かが増えるときは、`parseAdanaTarget()` の分類と、`adana()` の分岐を増やす。

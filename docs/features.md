@@ -19,7 +19,7 @@ upstream(`syuilo/ai`)に対して、このフォークで追加・変更した�
   - 英数字だけの語(`site`、`LLM`)と、ひらがなだけの語(「ほんと」「おなか」)は覚えない。
   - 例: 武勇伝、いじめっ子、ジンギスカン、ゴミ箱、リッチテキスト。
   - 固有名詞の語には、この絞り込みをしない(英数字だけの語も覚える)。
-- 解析の前に、本文から MFM の記法を取り除く(`mfm-js` で構文木にして、文字だけを取り出す。`src/core/mfm/index.ts`)。
+- 解析の前に、本文から MFM の記法を取り除く(`mfm-js` で構文木にして、文字だけを取り出す。`src/core/services/mfm-service.ts`)。
   `tada` などの関数名、`https` やドメイン・パスの一部、絵文字名の一部(`meow` など)が、固有名詞と判定されるため。
   - 取り除く: URL、メンション(`@user@host`)、カスタム絵文字(`:meow_sushi:`、`:name@host:`)と Unicode 絵文字、
     コード(`` ` ``、```` ``` ````)、数式、引用(`>`)、関数の名前と引数(`$[spin.speed=1s …]` の `spin.speed=1s`)、`unixtime`。
@@ -386,7 +386,7 @@ remind 21時 お風呂                ← 時刻だけなら今日。過ぎて�
   - **ヒント語句の控えめな活用**: 学習済み語句は25%の確率(`KEYWORD_HINT_RATE`)でのみ最大2語をヒントとして添え、無理に使わず自然になじむ場合だけ触れるようにする。語句が20語以上あるときは、最近覚えた末尾20語から1語を優先的に混ぜる。
   - **文字数と無害化**: プロンプトでは1〜2文・80文字以内を目安とし、生成結果は `neutralizeMfm()` 等でメンション・MFM・ハッシュタグ・リンクを無害化する。カスタム絵文字を除いた本文が空文字・100文字超(生文字列500文字超)・API エラー時は従来のテンプレート独り言にフォールバックする。
   - API キーは `x-goog-api-key` ヘッダーで送り、エラーログにはステータスコード等のみ記録してキーを出さない。
-- **カスタム絵文字の活用(`src/core/emoji-catalog/index.ts`・`src/extensions/llm-ext/custom-emojis.ts`、`geminiCustomEmojiEnabled`、既定 `false`)**:
+- **カスタム絵文字の活用(`src/core/services/custom-emoji-catalog.ts`・`src/extensions/llm-ext/custom-emojis.ts`、`geminiCustomEmojiEnabled`、既定 `false`)**:
   - `true` のとき、Misskey の `emojis` API からサーバーのカスタム絵文字一覧(ショートコード・カテゴリ・エイリアス・センシティブ判定)を 30 分キャッシュで取得し、`aichat`(Gemini) と Gemini 独り言(`noting`)で活用する。
   - **入力の理解(`aichat`)**: ユーザーの投稿・引用・直近会話に含まれる `:name:` を `mfm-js` で検出し、サーバーの全絵文字辞書からエイリアスを引いて `systemInstruction` に補足する。
   - **出力候補の動的抽出(`aichat`・`noting`)**: `isSensitive: true` と除外カテゴリ(`geminiCustomEmojiIgnoredCategories`)を除いた絵文字から、上限件数(`aichat` は 50 件、`noting` は 30 件)を超える場合のみ Sudachi で抽出した発言・ヒント語句の読み(ひらがな)や時間帯に関連する絵文字を優先し(Sudachi が使えないときはかな・英数字語句の抽出にフォールバック)、残りをランダム補完してプロンプトに渡す(1投稿につき最大2個まで)。

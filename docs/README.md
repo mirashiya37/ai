@@ -13,8 +13,4 @@
 | [versioning.md](versioning.md) | バージョン番号(`_v`)の付け方、破壊的変更の基準(現行 `custom` 系および `v2` 移行方針) |
 | [changelog.md](changelog.md) | バージョンごとの変更履歴 |
 | [CLAUDE.md](../CLAUDE.md) | 開発ルール、公開範囲、ビルド・CI、改修時の不変条件、エージェントの役割分担 |
-| [v2-architecture.md](v2-architecture.md) | `v2` ブランチの再構成設計(`core/` + `builtin/` と `extensions/` の境界、スキーマ、マイルストーン) |
-| [v2-milestone1-design.md](v2-milestone1-design.md) | `v2` Milestone 1(`src/core/` 基盤)の詳細実装設計書 |
-| [v2-milestone2-design.md](v2-milestone2-design.md) | `v2` Milestone 2(`src/builtin/` 標準25モジュール → `v2-base`)の詳細実装設計書 |
-| [v2-milestone3-design.md](v2-milestone3-design.md) | `v2` Milestone 3(`src/extensions/` 独自拡張の搭載)の詳細実装設計書 |
-| [v2-milestone4-design.md](v2-milestone4-design.md) | `v2` Milestone 4(移行ツール・本番化・結合検証・本番切替)の詳細実装設計書 |
+| [v2-architecture.md](v2-architecture.md) | AiOS v2 のアーキテクチャ設計(`core/` + `builtin/` と `extensions/` の境界、SQLite スキーマ、設定管理、不変条件) |

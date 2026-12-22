@@ -2,7 +2,7 @@
 
 キーワード学習(`keyword` モジュール)は、タイムラインのノートを Sudachi(SudachiDict full)で形態素解析して、固有名詞と一部の普通名詞を覚える。
 
-Sudachi は起動のたびに辞書を読み込むため、v2 では常駐プロセス(`src/core/morph/sudachi.ts` の `SudachiMorphService`)として維持し、複数のノートをまとめて高速に解析する。
+Sudachi は起動のたびに辞書を読み込むため、v2 では常駐プロセス(`src/core/services/morph-service.ts` の `SudachiMorphService`)として維持し、複数のノートをまとめて高速に解析する。
 品詞は IPADIC と同じ並びへ変換して扱い、学習の条件(固有名詞または一部の普通名詞・名字や名前だけの人名ではない・読みがある)は `src/extensions/vocabulary-ext/token-filter.ts` で判定する。
 
 ## 設定(`.env` / `config.json`)
@@ -36,7 +36,7 @@ Bot は `EOS` で文の区切りを判断するので、出ていないと何も
 - 読みがカタカナでない語(例: 「ｗｗ」の読みが `ww`)や辞書にない語は、読みが無い語と同じく学習しない。
 - **Sudachi は、まとめて渡した投稿の中に、長すぎる1件があると、全体がエラーになる。** 1件が約17000〜20000文字を超えたときで、
   Misskey の投稿は3000文字までだが、他のサーバーからは長い投稿が来る。そのため、1件ごとに5000文字で切り詰めて渡す
-  (`src/core/morph/sudachi.ts` の `MAX_TEXT_LENGTH`)。
+  (`src/core/services/morph-service.ts` の `MAX_TEXT_LENGTH`)。
 - 常駐プロセスに異常やタイムアウトが起きた場合は、自動でプロセスを再起動して後続の解析を継続する。
 - 試験の目安(2.7.1、藍のイメージの中): 100件 × 3000文字(約30万文字)の最悪ケースで、0.3〜0.5秒、Node のメモリは +60〜140MB。
 - イメージのビルドは CI(`deploy.yml` の build ジョブ)で行う。失敗した場合はデプロイまで進まず、
