@@ -48,7 +48,7 @@ npm run build && npm run check:boundaries && npm test
 | | `ext-vocabulary.test.mjs` | 語句・形容詞フィルタ、比率制御、15〜45分ジッター、`genItemWithKeyword`、`/keywords`・`/forget`・30日忘却 |
 | | `ext-trend.test.mjs` | トレンド収集、日/週/月ランキング集計・Skia 描画・トップ10強制学習 |
 | | `ext-llm.test.mjs` | Gemini モデル切替・ローカル限定・カスタム絵文字連携・Gemini 独り言 |
-| | `ext-know.test.mjs` | 「〇〇って知ってる？」照合・繰り返し・リモート応答・5%学習 |
+| | `ext-know.test.mjs` | 「〇〇って知ってる？」照合・繰り返し・リモート応答・15%学習 |
 | | `ext-master-nickname.test.mjs` | `/nickname` コマンド・MiAuth トークン権限検証・承認フロー |
 | | `ext-talk.test.mjs` | 独自反応・親愛度閾値・あだ名提案/引き直し・マスターあだ名連携 |
 | | `ext-reminder-game-poll-misc.test.mjs` | リマインダー日時指定/催促・数取り自動開催・アンケートリマインド・絵文字20件分割・定時オーバーライド |

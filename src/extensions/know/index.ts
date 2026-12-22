@@ -20,10 +20,10 @@ import {
 } from './parse.js';
 
 /** 知っている語句を Gemini に聞きに行く確率 */
-export const KNOW_GEMINI_RATE = 0.05;
+export const KNOW_GEMINI_RATE = 0.15;
 
 /** 知らない語句をその場で覚える確率 */
-export const KNOW_LEARN_RATE = 0.05;
+export const KNOW_LEARN_RATE = 0.15;
 
 /** 同じ質問を繰り返されて無視するときのリアクション(自サーバのカスタム絵文字) */
 export const DISAPPOINTED_REACTION = ':meow_disappointed:';

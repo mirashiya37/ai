@@ -14,6 +14,8 @@ import {
 import { AiRuntime } from '../../built/builtin/index.js';
 import {
 	DISAPPOINTED_REACTION,
+	KNOW_GEMINI_RATE,
+	KNOW_LEARN_RATE,
 	extractKnowWord,
 	hasLearnedWord,
 	validateLearnableWord,
@@ -82,7 +84,10 @@ test('know/parse: 質問抽出・除外語・NFKC/形容詞語幹照合・学習
 	);
 });
 
-test('know module: 既知(5% Gemini豆知識)・未知(5%新規学習＋マスター通知)・同日繰り返し4段階(親愛度減＋リアクション)', async () => {
+test('know module: 既知(15% Gemini豆知識)・未知(15%新規学習＋マスター通知)・同日繰り返し4段階(親愛度減＋リアクション)', async () => {
+	assert.equal(KNOW_GEMINI_RATE, 0.15);
+	assert.equal(KNOW_LEARN_RATE, 0.15);
+
 	const db = openDatabase({ filePath: ':memory:' });
 	const repos = createRepositories(db);
 	const clock = new FakeJstClock(Date.parse('2026-06-10T12:00:00+09:00'));
@@ -185,7 +190,7 @@ test('know module: 既知(5% Gemini豆知識)・未知(5%新規学習＋マス�
 				geminiCustomEmojiCategories: [],
 				geminiCustomEmojiIgnoredCategories: [],
 			},
-			{ rng: () => 0.01 },
+			{ rng: () => 0.14 },
 		),
 	]);
 	runtime.start({
@@ -225,7 +230,7 @@ test('know module: 既知(5% Gemini豆知識)・未知(5%新規学習＋マス�
 				}),
 			);
 
-		// 1回目(既知・5%当選 -> Gemini 豆知識返信 + 💡リアクション)
+		// 1回目(既知・15%当選 -> Gemini 豆知識返信 + 💡リアクション)
 		emitMention('k1', '@ai ラーメンって知ってる？');
 		await new Promise((r) => setTimeout(r, 35));
 		const r1 = apiCalls.find((c) => c.ep === 'notes/create' && c.body.replyId === 'k1');
@@ -254,7 +259,7 @@ test('know module: 既知(5% Gemini豆知識)・未知(5%新規学習＋マス�
 		);
 		assert.ok((repos.friends.getByUserId('u1')?.love ?? 0) < loveBefore);
 
-		// 未知語句(5%当選 -> 新規学習 kind='taught' + マスター通知 + LEARNED_REACTION)
+		// 未知語句(15%当選 -> 新規学習 kind='taught' + マスター通知 + LEARNED_REACTION)
 		emitMention('k5', '@ai ミスキーって知ってる？', 'u2');
 		await new Promise((r) => setTimeout(r, 35));
 		const learnedRec = repos.keywords.findKeywordsByNormalized('ミスキー')[0];
