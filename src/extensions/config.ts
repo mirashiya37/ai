@@ -17,6 +17,8 @@ export interface ExtensionsConfig {
 	readonly notingGeminiRate: number;
 	readonly notingGeminiPrompt?: string | undefined;
 	readonly notingGeminiPromptFile?: string | undefined;
+	readonly notingTipsEnabled: boolean;
+	readonly notingTipsRate: number;
 	readonly masterNicknameNames: readonly string[];
 	readonly masterNicknameNotify: 'off' | 'mention' | 'chat';
 	readonly masterNicknameMentionVisibility: 'public' | 'home' | 'specified';

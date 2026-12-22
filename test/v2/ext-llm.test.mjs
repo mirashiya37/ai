@@ -34,6 +34,11 @@ import {
 	mergeRecentNotesForPrompt,
 	sanitizeGeminiNote,
 	createLlmExtension,
+	DEFAULT_NOTING_TIPS_RATE,
+	isNotingTipsActiveHour,
+	normalizeNotingTipsRate,
+	getAvailableNotingTips,
+	pickNotingTip,
 } from '../../built/extensions/llm-ext/index.js';
 
 function createFakeWsFactory() {
@@ -404,5 +409,171 @@ test('llm-ext 統合: aichat ローカル限定・絵文字連携 & noting Gemin
 	} finally {
 		await runtime.stop();
 		db.close();
+	}
+});
+
+test('llm-ext/noting-tips: アクティブ時間帯・設定連動フィルタ・重複回避', () => {
+	const activeHours = new Set([12, 13, 18, 19, 20, 21, 22, 23]);
+	for (let h = 0; h < 24; h++) {
+		assert.equal(isNotingTipsActiveHour(h), activeHours.has(h), `hour=${h}`);
+	}
+
+	assert.equal(normalizeNotingTipsRate(0.25), 0.25);
+	assert.equal(normalizeNotingTipsRate(0), 0);
+	assert.equal(normalizeNotingTipsRate(1), 1);
+	assert.equal(normalizeNotingTipsRate(-0.1), DEFAULT_NOTING_TIPS_RATE);
+	assert.equal(normalizeNotingTipsRate(1.5), DEFAULT_NOTING_TIPS_RATE);
+	assert.equal(normalizeNotingTipsRate(Number.NaN), DEFAULT_NOTING_TIPS_RATE);
+	assert.equal(normalizeNotingTipsRate(undefined), DEFAULT_NOTING_TIPS_RATE);
+
+	const minimal = getAvailableNotingTips({ keywordEnabled: false, chartEnabled: false });
+	const minimalIds = minimal.map((t) => t.id);
+	assert.equal(minimal.length, 11);
+	assert.equal(minimalIds.includes('learnedKeywords'), false);
+	assert.equal(minimalIds.includes('know'), false);
+	assert.equal(minimalIds.includes('chart'), false);
+
+	const full = getAvailableNotingTips({ keywordEnabled: true, chartEnabled: true });
+	const fullIds = full.map((t) => t.id);
+	assert.equal(full.length, 14);
+	assert.equal(fullIds.includes('learnedKeywords'), true);
+	assert.equal(fullIds.includes('know'), true);
+	assert.equal(fullIds.includes('chart'), true);
+
+	// 重複回避: 14件なら12回連続で被らず、かつ無効IDが履歴に混ざっていても安全
+	let recent = ['nonexistent_id'];
+	const pickedIds = [];
+	for (let i = 0; i < 12; i++) {
+		const res = pickNotingTip(full, recent, () => 0);
+		assert.ok(res);
+		assert.equal(pickedIds.includes(res.tip.id), false);
+		pickedIds.push(res.tip.id);
+		recent = res.nextRecentTipIds;
+	}
+	assert.equal(recent.length, 12);
+
+	// 境界ケース: 0件 / 1件 / 2件
+	assert.equal(pickNotingTip([], []), null);
+	const one = pickNotingTip([full[0]], [full[0].id], () => 0);
+	assert.equal(one.tip.id, full[0].id);
+	assert.deepEqual(one.nextRecentTipIds, []);
+	const two = pickNotingTip(full.slice(0, 2), [full[0].id], () => 0);
+	assert.equal(two.tip.id, full[1].id);
+	assert.deepEqual(two.nextRecentTipIds, [full[1].id]);
+});
+
+test('llm-ext/noting-tips: notingPolicy.buildNote での時間帯制御・KV履歴・オフ切替', async () => {
+	const clock = new FakeJstClock(Date.parse('2026-04-20T09:00:00+09:00')); // 非アクティブ時間帯(9時)
+	const { factory } = createFakeWsFactory();
+
+	const createCtx = (extOpts) => {
+		const db = openDatabase({ filePath: ':memory:' });
+		const repos = createRepositories(db);
+		const llmExt = createLlmExtension({
+			geminiModel: 'gemini-3.5-flash-lite',
+			geminiProModel: 'gemini-3.8-flash',
+			geminiCustomEmojiEnabled: false,
+			geminiCustomEmojiCategories: [],
+			geminiCustomEmojiIgnoredCategories: [],
+			aichatLocalOnly: false,
+			notingGeminiEnabled: false,
+			notingGeminiRate: 0,
+			...extOpts,
+		});
+		let capturedCtx;
+		const stream = new MisskeyStream({
+			wsUrl: 'wss://example.invalid',
+			token: 'tok',
+			webSocketFactory: factory,
+		});
+		const runtime = new AiRuntime({
+			version: '2.0.1-v2',
+			config: {
+				host: 'https://example.invalid',
+				wsUrl: 'wss://example.invalid',
+				apiUrl: 'https://example.invalid/api',
+				i: 'tok',
+				serverName: 'テスト鯖',
+				memoryDir: 'data',
+				sudachi: 'sudachipy',
+				keywordEnabled: true,
+				chartEnabled: false,
+				reversiEnabled: false,
+				serverMonitoring: false,
+				checkEmojisEnabled: false,
+				notingEnabled: true,
+				aichatRandomTalkEnabled: false,
+				aichatRandomTalkProbability: 0,
+				aichatRandomTalkIntervalMinutes: 60,
+				aichatGroundingWithGoogleSearchAlwaysEnabled: false,
+			},
+			account: { id: 'bot', username: 'ai', name: '藍', host: null },
+			client: {
+				async api() { return {}; },
+				async upload() { return { id: 'f1' }; },
+			},
+			stream,
+			db,
+			repos,
+			scheduler: new Scheduler({ clock, kv: repos.kv, timers: repos.timers, dailyPollMs: 60_000 }),
+			router: new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', sleepFn: async () => {} }),
+			clock,
+			mfm: createMfmService(),
+			morph: { async tokenize() { return []; }, async dispose() {} },
+			render: createRenderService(),
+			llm: { async generate() { return { text: '', raw: {} }; } },
+			emojiCatalog: new CustomEmojiCatalogService({ fetchEmojis: async () => [], clock }),
+			sleepFn: async () => {},
+			refreshUserOnMessage: false,
+			extensions: {
+				notingPolicy: llmExt.notingPolicy,
+				registerExtraJobs: (ctx) => {
+					capturedCtx = ctx;
+				},
+			},
+		});
+		runtime.registerModules([createNotingModule({ intervalMs: 600_000 })]);
+		runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: [] },
+			passiveOnly: ['noting'],
+		});
+		return { llmExt, runtime, ctx: capturedCtx, repos };
+	};
+
+	const tipTexts = new Set(getAvailableNotingTips({ keywordEnabled: true, chartEnabled: false }).map((t) => t.text));
+
+	const run1 = createCtx({ notingTipsEnabled: true, notingTipsRate: 1.0 });
+	try {
+		// JST 9:00(非アクティブ)は tipsRate=1.0 でも機能紹介が出ない
+		const morningNote = await run1.llmExt.notingPolicy.buildNote(run1.ctx, () => 0.0);
+		assert.equal(tipTexts.has(morningNote), false);
+		assert.equal(run1.repos.kv.get('noting.tips', 'history'), undefined);
+
+		// JST 12:30(昼休みアクティブ)は機能紹介が出て履歴に保存される
+		clock.setMs(Date.parse('2026-04-20T12:30:00+09:00'));
+		const noonTip = await run1.llmExt.notingPolicy.buildNote(run1.ctx, () => 0.0);
+		assert.equal(tipTexts.has(noonTip), true);
+		const hist1 = run1.repos.kv.get('noting.tips', 'history');
+		assert.equal(hist1.recentTipIds.length, 1);
+
+		// JST 20:00(夜アクティブ)は1回目と別の機能紹介が出る
+		clock.setMs(Date.parse('2026-04-20T20:00:00+09:00'));
+		const nightTip = await run1.llmExt.notingPolicy.buildNote(run1.ctx, () => 0.0);
+		assert.equal(tipTexts.has(nightTip), true);
+		assert.notEqual(nightTip, noonTip);
+		const hist2 = run1.repos.kv.get('noting.tips', 'history');
+		assert.equal(hist2.recentTipIds.length, 2);
+	} finally {
+		await run1.runtime.stop();
+	}
+
+	// notingTipsEnabled: false ならアクティブ時間帯でも出ない
+	const run2 = createCtx({ notingTipsEnabled: false, notingTipsRate: 1.0 });
+	try {
+		clock.setMs(Date.parse('2026-04-20T21:00:00+09:00'));
+		const noteOff = await run2.llmExt.notingPolicy.buildNote(run2.ctx, () => 0.0);
+		assert.equal(tipTexts.has(noteOff), false);
+	} finally {
+		await run2.runtime.stop();
 	}
 });

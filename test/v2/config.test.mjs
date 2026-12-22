@@ -38,6 +38,8 @@ test('loadV2Config: 環境変数のみで config.json 無しで読み込み・�
 		assert.equal(cfg.keywordEnabled, false);
 		assert.equal(cfg.keywordProperRate, 0.6);
 		assert.equal(cfg.notingGeminiRate, 0.3);
+		assert.equal(cfg.notingTipsEnabled, true);
+		assert.equal(cfg.notingTipsRate, 0.15);
 		assert.deepEqual(cfg.trendIgnoredKeywords, []);
 		assert.deepEqual(cfg.masterNicknameNames, []);
 	} finally {
@@ -131,6 +133,7 @@ test('loadV2Config: 配列4項目のカンマ区切りパースと確率の範�
 			AI_MASTER_NICKNAME_NAMES: 'マスター, ご主人様',
 			AI_KEYWORD_PROPER_RATE: '1.5',
 			AI_NOTING_GEMINI_RATE: 'not-a-number',
+			AI_NOTING_TIPS_RATE: '2.0',
 		},
 	});
 
@@ -140,6 +143,7 @@ test('loadV2Config: 配列4項目のカンマ区切りパースと確率の範�
 	assert.deepEqual(cfg.masterNicknameNames, ['マスター', 'ご主人様']);
 	assert.equal(cfg.keywordProperRate, 0.6);
 	assert.equal(cfg.notingGeminiRate, 0.3);
+	assert.equal(cfg.notingTipsRate, 0.15);
 });
 
 test('loadV2Config: 秘密値(AI_TOKEN 等)はバリデーションエラーに含まれない', () => {

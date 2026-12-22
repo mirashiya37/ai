@@ -28,10 +28,17 @@ import {
 	pickNotingTopic,
 	type JstPeriod,
 } from './gemini-note.js';
+import {
+	getAvailableNotingTips,
+	isNotingTipsActiveHour,
+	normalizeNotingTipsRate,
+	pickNotingTip,
+} from './noting-tips.js';
 
 const NOTING_POST_RATE = 0.21;
 const NOTING_KEYWORD_RATE = 0.4;
 const NOTING_KV_NAMESPACE = 'noting.gemini';
+const NOTING_TIPS_KV_NAMESPACE = 'noting.tips';
 
 interface NotingGeminiHistoryState {
 	recentGeminiNotes: string[];
@@ -102,6 +109,18 @@ function recordGeminiNote(
 	ctx.repos.kv.set(NOTING_KV_NAMESPACE, 'history', next, ctx.clock.nowMs());
 }
 
+function loadTipsHistory(ctx: BuiltinModuleContext): string[] {
+	const stored = ctx.repos.kv.get<Record<string, unknown>>(NOTING_TIPS_KV_NAMESPACE, 'history');
+	if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+		return sanitizeStringArray(stored.recentTipIds);
+	}
+	return [];
+}
+
+function saveTipsHistory(ctx: BuiltinModuleContext, recentTipIds: readonly string[]): void {
+	ctx.repos.kv.set(NOTING_TIPS_KV_NAMESPACE, 'history', { recentTipIds: [...recentTipIds] }, ctx.clock.nowMs());
+}
+
 export interface LlmExtensionResult {
 	readonly aichatPolicy: AiChatPolicy;
 	readonly notingPolicy: NotingPolicy;
@@ -119,7 +138,8 @@ export function createLlmExtension(
 		| 'notingGeminiEnabled'
 		| 'notingGeminiRate'
 		| 'notingGeminiPrompt'
-	>,
+	> &
+		Partial<Pick<ExtensionsConfig, 'notingTipsEnabled' | 'notingTipsRate'>>,
 ): LlmExtensionResult {
 	const aichatPolicy: AiChatPolicy = {
 		resolveModel: (requested, previousModel) => {
@@ -202,6 +222,21 @@ export function createLlmExtension(
 	const notingPolicy: NotingPolicy = {
 		probability: NOTING_POST_RATE,
 		buildNote: async (ctx, rng) => {
+			// 機能紹介枠(アクティブ時間帯 JST 12〜13時台・18〜23時台のみ抽選)
+			const tipsEnabled = extConfig.notingTipsEnabled ?? true;
+			if (tipsEnabled && isNotingTipsActiveHour(ctx.clock.jstParts().hour)) {
+				const tipsRate = normalizeNotingTipsRate(extConfig.notingTipsRate);
+				if (rng() < tipsRate) {
+					const candidates = getAvailableNotingTips(ctx.config);
+					const recentTipIds = loadTipsHistory(ctx);
+					const picked = pickNotingTip(candidates, recentTipIds, rng);
+					if (picked) {
+						saveTipsHistory(ctx, picked.nextRecentTipIds);
+						return picked.tip.text;
+					}
+				}
+			}
+
 			if (extConfig.notingGeminiEnabled && ctx.config.geminiProApiKey) {
 				const rate = normalizeGeminiNoteRate(extConfig.notingGeminiRate);
 				if (rng() < rate) {
@@ -270,3 +305,4 @@ export function createLlmExtension(
 export * from './gemini-model.js';
 export * from './custom-emojis-prompt.js';
 export * from './gemini-note.js';
+export * from './noting-tips.js';

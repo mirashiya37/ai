@@ -58,6 +58,8 @@
 | `notingGeminiRate` | `0.3` | 独り言を Gemini で生成する確率(0〜1。範囲外は既定値) |
 | `notingGeminiPrompt` | 内蔵の独り言プロンプト | Gemini 独り言用のプロンプト。書けば置き換わる |
 | `notingGeminiPromptFile` | なし | Gemini 独り言用のプロンプトを読み込むファイルパス(相対パスは作業ディレクトリ基準。UTF-8・上限 100KB・前後の空白と改行は除く)。読み込めたときは `notingGeminiPrompt` より優先し、読み込み失敗・サイズ超過・空ファイルのときはログを出して `notingGeminiPrompt`(未設定なら内蔵プロンプト)にフォールバックする。Docker での置き場所と再起動の扱いは `promptFile` と同じ |
+| `notingTipsEnabled` | 有効(`true`) | `true` で、アクティブ時間帯(JST 12〜13時台・18〜23時台)の独り言(`noting`)の一部に藍の機能紹介を混ぜる |
+| `notingTipsRate` | `0.15` | アクティブ時間帯の独り言を機能紹介にする確率(0〜1。範囲外は既定値。既定で1日平均約1.5件) |
 
 ## マスターのあだ名(独自機能)
 
@@ -107,6 +109,7 @@
 | `AI_GEMINI_CUSTOM_EMOJI_CATEGORIES` | `geminiCustomEmojiCategories` | `AI_PLAMO_API_KEY` | `pLaMoApiKey` |
 | `AI_GEMINI_CUSTOM_EMOJI_IGNORED_CATEGORIES` | `geminiCustomEmojiIgnoredCategories` | `AI_PROMPT` / `AI_PROMPT_FILE` | `prompt` / `promptFile` |
 | `AI_V2_BASE_ONLY` | `v2BaseOnly` | — | *(true で独自拡張なしの v2-base 起動)* |
+| `AI_NOTING_TIPS_ENABLED` | `notingTipsEnabled` | `AI_NOTING_TIPS_RATE` | `notingTipsRate` |
 
 ## 書き方の例(接続先などは仮の値)
 

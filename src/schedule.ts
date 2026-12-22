@@ -70,7 +70,7 @@ export const V2_INTERVAL_SCHEDULES: readonly IntervalScheduleSpec[] = [
 		minMs: 10 * 60 * 1000,
 		maxMs: 10 * 60 * 1000,
 		layer: 'builtin',
-		description: '10分おきの独り言抽選(base 4% / ext 21%・Gemini 独り言30%)',
+		description: '10分おきの独り言抽選(base 4% / ext 21%・昼夜機能紹介15%・Gemini 独り言30%)',
 	},
 	{
 		id: 'poll.periodic',
