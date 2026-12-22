@@ -95,7 +95,7 @@ Milestone 3 の `extensions/` からも利用できるよう、以下の配置�
 | カテゴリ | 提供 API |
 |---|---|
 | **投稿・API** | `account`, `client` (`api`, `upload`), `post(params)`, `sendChat(userId, params)` |
-| **ストリーム** | `useSharedConnection(channel)` (`main`, `homeTimeline`, `localTimeline`, `serverStats`, `reversi`), `connectToChannel(channel, params)` (`reversiGame`, `chatUser`) |
+| **ストリーム** | `useSharedConnection(channel)` (`main`, `homeTimeline`, `localTimeline`, `serverStats`, `reversi`), `connectToChannel(channel, params)` (`reversiGame`, `chatUser`), `onPageEvent(fn)`, `onStreamReconnect(fn)` |
 | **コンテキスト・タイマー** | `subscribeReply(module, key, isChat, id, data?)`, `unsubscribeReply(module, key)`, `scheduleTimer(module, delayMs, payload, opts?)` |
 | **状態・ユーザー** | `lookupFriend(userId)`, `getOrCreateFriend(user)`, `getModuleData(module)`, `setModuleData(module, data)`, `isMaster(user)` |
 | **基盤サービス・設定** | `clock`, `mfm`, `morph`, `render`, `llm`, `emojiCatalog`, `config`, `extensions`, `serifs`, `log(module, msg)`, `onStop(fn)` |

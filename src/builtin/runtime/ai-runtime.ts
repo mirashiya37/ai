@@ -83,7 +83,9 @@ export class AiRuntime {
 	private readonly modules = new Map<string, AiModule<BuiltinModuleContext>>();
 	private readonly stopHooks: StopHook[] = [];
 	private readonly pageEventListeners = new Set<PageEventListener>();
+	private readonly reconnectListeners = new Set<() => void | Promise<void>>();
 	private readonly activeChatChannels = new Map<string, ActiveChatChannel>();
+	private hasConnectedOnce = false;
 
 	private mainStream: ChannelConnection | null = null;
 	private wakingInterval: ReturnType<typeof setInterval> | null = null;
@@ -191,6 +193,17 @@ export class AiRuntime {
 		this.wakingInterval = setInterval(() => this.logWaking(), 10_000);
 
 		// 5. ストリーム・スケジューラ開始
+		this.opts.stream.on('_connected_', () => {
+			if (!this.hasConnectedOnce) {
+				this.hasConnectedOnce = true;
+				return;
+			}
+			for (const listener of this.reconnectListeners) {
+				void Promise.resolve(listener()).catch((err) =>
+					this.logger(`[runtime] onStreamReconnect listener error: ${String(err)}`),
+				);
+			}
+		});
 		this.opts.stream.connect();
 		this.opts.scheduler.start();
 
@@ -578,6 +591,13 @@ export class AiRuntime {
 				this.pageEventListeners.add(listener);
 				return () => {
 					this.pageEventListeners.delete(listener);
+				};
+			},
+
+			onStreamReconnect: (listener) => {
+				this.reconnectListeners.add(listener);
+				return () => {
+					this.reconnectListeners.delete(listener);
 				};
 			},
 

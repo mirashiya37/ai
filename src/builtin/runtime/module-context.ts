@@ -74,6 +74,8 @@ export interface BuiltinModuleContext {
 	isMaster(user: Pick<User, 'username' | 'host'>): boolean;
 
 	onPageEvent(listener: PageEventListener): () => void;
+	/** ストリームが切断後に再接続されたときの通知を受け取る(初回接続では発火しない) */
+	onStreamReconnect(listener: () => void | Promise<void>): () => void;
 	onStop(fn: StopHook): void;
 	log(moduleName: string, msg: string): void;
 }
