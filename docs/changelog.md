@@ -3,6 +3,15 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2026.12.1
+
+機能追加
+
+- ランダム投稿(`noting`)に藍ちゃんの機能紹介枠(`src/extensions/llm-ext/noting-tips.ts`)を追加した([features.md](features.md))。
+  - ユーザーの多い時間帯(JST 12〜13時台・18〜23時台)の独り言抽選において、`notingTipsRate`(既定 15%、1日平均約1.5件)の確率で藍の機能を案内する。
+  - おみくじ・あだ名・呼び名・リマインダー(日時指定/催促)・タイマー・ダイス・数当て・数取り・迷路・雑談の常時有効11種に加え、`keywordEnabled` / `chartEnabled` に連動する最大14種を対象とし、直近投稿IDを SQLite DB(`noting.tips`)へ記録して重複を避ける。
+  - `notingTipsEnabled` (`AI_NOTING_TIPS_ENABLED`、既定 `true`) / `notingTipsRate` (`AI_NOTING_TIPS_RATE`、既定 `0.15`) でオンオフ・確率を設定できる([config.md](config.md))。
+
 ## 2026.12.0
 
 破壊的変更・アーキテクチャ刷新(AiOS v2)・カレンダーバージョニング(`YYYY.M.PATCH`)へ移行
