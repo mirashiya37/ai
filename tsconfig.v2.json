@@ -33,6 +33,7 @@
 		"src/extensions/**/*",
 		"src/v2-config.ts",
 		"src/v2-index.ts",
+		"src/v2-migrate.ts",
 		"src/routing.ts",
 		"src/schedule.ts"
 	],

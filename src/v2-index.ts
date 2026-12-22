@@ -21,6 +21,7 @@ import { AiRuntime, createBuiltinModules, type ExtensionPoints } from './builtin
 import { createExtensions, type ExtensionsConfig } from './extensions/index.js';
 import { V2_BASE_ROUTING_MANIFEST, V2_ROUTING_MANIFEST, type RoutingManifest } from './routing.js';
 import { loadV2Config, type V2Config } from './v2-config.js';
+import { autoMigrateOnBoot } from './v2-migrate.js';
 import pkg from '../package.json' with { type: 'json' };
 
 // 構成ルートで v2-config のスキーマ型と ExtensionsConfig の代入互換をコンパイル時検証する
@@ -52,6 +53,8 @@ export async function bootV2(options: BootV2Options = {}): Promise<AiRuntime> {
 	const db = openDatabase({ filePath: dbPath });
 	let runtime: AiRuntime | null = null;
 	try {
+		autoMigrateOnBoot(db, { dataDir: config.memoryDir, logger: logLine });
+
 		const repos = createRepositories(db);
 		const clock = new SystemJstClock();
 		const client = new MisskeyClient({ apiUrl: config.apiUrl, token: config.i });
