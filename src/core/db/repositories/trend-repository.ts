@@ -82,6 +82,47 @@ export class TrendRepository {
 		});
 	}
 
+	/**
+	 * 1件以上の投稿から抽出した正規化キーごとの表記一覧を、指定期間バケットへ原子的に加算する。
+	 * 同一投稿内に同一正規化キーの表記ゆれが複数あっても、投稿数(count)は +1 のみ加算し、各表記の出現数を +1 する。
+	 */
+	recordBatch(
+		periods: readonly TrendPeriod[],
+		notesSurfaces: readonly ReadonlyMap<string, readonly string[]>[],
+	): void {
+		if (notesSurfaces.length === 0 || periods.length === 0) return;
+		this.db.transaction(() => {
+			const selectStmt = this.db.raw.prepare(
+				'SELECT count, surface_counts_json FROM trend_buckets WHERE period = ? AND normalized_key = ?',
+			);
+			const upsertStmt = this.db.raw.prepare(
+				`INSERT INTO trend_buckets (period, normalized_key, count, surface_counts_json)
+				 VALUES (?, ?, ?, ?)
+				 ON CONFLICT(period, normalized_key) DO UPDATE SET
+				   count = excluded.count,
+				   surface_counts_json = excluded.surface_counts_json`,
+			);
+
+			for (const noteKeySurfaces of notesSurfaces) {
+				for (const [key, surfaces] of noteKeySurfaces.entries()) {
+					if (surfaces.length === 0) continue;
+					for (const period of periods) {
+						const existing = selectStmt.get(period, key) as
+							| { count: number; surface_counts_json: string }
+							| undefined;
+						const counts = existing
+							? parseSurfaceCounts(existing.surface_counts_json)
+							: (Object.create(null) as Record<string, number>);
+						for (const surface of surfaces) {
+							counts[surface] = (counts[surface] ?? 0) + 1;
+						}
+						upsertStmt.run(period, key, (existing?.count ?? 0) + 1, JSON.stringify(counts));
+					}
+				}
+			}
+		});
+	}
+
 	listByPeriod(period: TrendPeriod): TrendBucketRecord[] {
 		const rows = this.db.raw
 			.prepare('SELECT * FROM trend_buckets WHERE period = ? ORDER BY count DESC, normalized_key ASC')

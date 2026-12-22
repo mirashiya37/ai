@@ -56,7 +56,7 @@ export const V2_DAILY_SCHEDULES: readonly DailyScheduleSpec[] = [
 	},
 	{
 		id: 'chart.daily-trend-ranking',
-		module: 'chart',
+		module: 'trend',
 		baseHour: 23,
 		layer: 'extensions',
 		description: 'よく見かけた言葉ランキング投稿(日次・日曜週次・月末月次)',

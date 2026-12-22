@@ -10,6 +10,7 @@ import { TimersRepository } from './timers-repository.js';
 import { TrendRepository } from './trend-repository.js';
 
 export interface Repositories {
+	readonly transaction: <T>(fn: () => T) => T;
 	readonly kv: KvRepository;
 	readonly friends: FriendsRepository;
 	readonly keywords: KeywordsRepository;
@@ -23,6 +24,7 @@ export interface Repositories {
 
 export function createRepositories(db: AiDatabase): Repositories {
 	return {
+		transaction: <T>(fn: () => T) => db.transaction(fn),
 		kv: new KvRepository(db),
 		friends: new FriendsRepository(db),
 		keywords: new KeywordsRepository(db),

@@ -165,6 +165,13 @@ export class KeywordsRepository {
 		return Number(res.changes) > 0;
 	}
 
+	deleteAdjectiveByExact(keyword: string): boolean {
+		const res = this.db.raw
+			.prepare('DELETE FROM learned_adjectives WHERE keyword = ?')
+			.run(keyword);
+		return Number(res.changes) > 0;
+	}
+
 	insertAdjective(input: {
 		keyword: string;
 		stem?: string | null | undefined;
