@@ -18,11 +18,19 @@ import {
 	type User,
 } from './core/index.js';
 import { AiRuntime, createBuiltinModules, type ExtensionPoints } from './builtin/index.js';
-import { V2_BASE_ROUTING_MANIFEST, type RoutingManifest } from './routing.js';
-import { loadV2Config } from './v2-config.js';
+import { createExtensions, type ExtensionsConfig } from './extensions/index.js';
+import { V2_BASE_ROUTING_MANIFEST, V2_ROUTING_MANIFEST, type RoutingManifest } from './routing.js';
+import { loadV2Config, type V2Config } from './v2-config.js';
 import pkg from '../package.json' with { type: 'json' };
 
+// 構成ルートで v2-config のスキーマ型と ExtensionsConfig の代入互換をコンパイル時検証する
+type AssertTrue<T extends true> = T;
+type _AssertExtensionsConfigCompat = AssertTrue<V2Config extends ExtensionsConfig ? true : false>;
+void (undefined as unknown as _AssertExtensionsConfigCompat);
+
 export interface BootV2Options {
+	/** true の場合は独自拡張を読み込まず v2-base(25モジュール)として起動する */
+	readonly baseOnly?: boolean | undefined;
 	readonly extensions?: ExtensionPoints | undefined;
 	readonly manifest?: RoutingManifest | undefined;
 }
@@ -87,9 +95,14 @@ export async function bootV2(options: BootV2Options = {}): Promise<AiRuntime> {
 		});
 		const mfm = createMfmService();
 
+		const baseOnly = options.baseOnly ?? config.v2BaseOnly;
+		const bundle = baseOnly
+			? null
+			: createExtensions(config, { serverName: config.serverName });
+
 		runtime = new AiRuntime({
 			account,
-			version: `${pkg._v}-v2-base`,
+			version: baseOnly ? `${pkg._v}-v2-base` : `${pkg._v}-v2`,
 			config,
 			client,
 			stream,
@@ -103,14 +116,15 @@ export async function bootV2(options: BootV2Options = {}): Promise<AiRuntime> {
 			render,
 			llm,
 			emojiCatalog,
-			extensions: options.extensions,
+			extensions: options.extensions ?? bundle?.points,
 			logger: logLine,
 			// docker stop 既定猶予(10秒)内に onStop・stream.close()・db.close() まで完了させるためドレイン上限を 7 秒に設定
 			drainTimeoutMs: 7_000,
 		});
 
-		runtime.registerModules(createBuiltinModules());
-		runtime.start(options.manifest ?? V2_BASE_ROUTING_MANIFEST);
+		const modules = bundle ? [...createBuiltinModules(), ...bundle.modules] : createBuiltinModules();
+		runtime.registerModules(modules);
+		runtime.start(options.manifest ?? (baseOnly ? V2_BASE_ROUTING_MANIFEST : V2_ROUTING_MANIFEST));
 		return runtime;
 	} catch (err) {
 		if (runtime) {

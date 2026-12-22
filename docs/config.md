@@ -82,7 +82,7 @@
 
 ## v2 環境変数(`.env`)との対応一覧
 
-v2 では以下の環境変数が `config.json` より優先されます(全37項目、見本は [.env.example](../.env.example))。
+v2 では以下の環境変数が `config.json` より優先されます(全38項目、見本は [.env.example](../.env.example))。
 
 | 環境変数 | `config.json` キー | 環境変数 | `config.json` キー |
 |---|---|---|---|
@@ -106,6 +106,7 @@ v2 では以下の環境変数が `config.json` より優先されます(全37�
 | `AI_GEMINI_CUSTOM_EMOJI_ENABLED` | `geminiCustomEmojiEnabled` | `AI_MASTER_RENAME_APPROVAL_MINUTES` | `masterRenameApprovalMinutes` |
 | `AI_GEMINI_CUSTOM_EMOJI_CATEGORIES` | `geminiCustomEmojiCategories` | `AI_PLAMO_API_KEY` | `pLaMoApiKey` |
 | `AI_GEMINI_CUSTOM_EMOJI_IGNORED_CATEGORIES` | `geminiCustomEmojiIgnoredCategories` | `AI_PROMPT` / `AI_PROMPT_FILE` | `prompt` / `promptFile` |
+| `AI_V2_BASE_ONLY` | `v2BaseOnly` | — | *(true で独自拡張なしの v2-base 起動)* |
 
 ## 書き方の例(接続先などは仮の値)
 

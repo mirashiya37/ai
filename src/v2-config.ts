@@ -67,6 +67,7 @@ const optionalTrimmedString = z.preprocess(
 
 /** Builtin 標準モジュールの設定スキーマ断片 */
 export const builtinConfigSchema = z.object({
+	v2BaseOnly: strictBooleanField(false),
 	notingEnabled: strictBooleanField(true),
 	chartEnabled: strictBooleanField(true),
 	keywordEnabled: strictBooleanField(false),
@@ -127,6 +128,7 @@ export type V2Config = V2ConfigRaw & {
 
 export const V2_ENV_MAP: Readonly<Record<string, keyof V2ConfigRaw>> = {
 	...CORE_ENV_MAP,
+	AI_V2_BASE_ONLY: 'v2BaseOnly',
 	AI_NOTING_ENABLED: 'notingEnabled',
 	AI_CHART_ENABLED: 'chartEnabled',
 	AI_KEYWORD_ENABLED: 'keywordEnabled',

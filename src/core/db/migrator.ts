@@ -378,6 +378,12 @@ export function migrateFromLegacy(
 				}
 			}
 			const isChat = Boolean(clean.isChat);
+			const notifyAt =
+				typeof clean.notifyAt === 'number' && Number.isFinite(clean.notifyAt) ? clean.notifyAt : null;
+			// v1 では notifyAt が数値であること自体が「日時指定(1回通知)」を意味するため、v2 の scheduled フラグを補完する
+			if (notifyAt !== null && extra.scheduled === undefined) {
+				extra.scheduled = true;
+			}
 			repos.reminders.upsert({
 				id: doc.id,
 				userId: doc.userId,
@@ -385,7 +391,7 @@ export function migrateFromLegacy(
 				isChat,
 				thing: typeof clean.thing === 'string' ? clean.thing : null,
 				quoteId: typeof clean.quoteId === 'string' ? clean.quoteId : null,
-				notifyAt: typeof clean.notifyAt === 'number' && Number.isFinite(clean.notifyAt) ? clean.notifyAt : null,
+				notifyAt,
 				times: typeof clean.times === 'number' && Number.isFinite(clean.times) ? clean.times : 0,
 				createdAt: typeof clean.createdAt === 'number' && Number.isFinite(clean.createdAt) ? clean.createdAt : nowMs,
 				extra,
@@ -714,10 +720,11 @@ export function exportToLegacy(db: AiDatabase): ExportToLegacyResult {
 		friendsCol.insert(doc);
 	}
 
-	// 5. reminds
+	// 5. reminds (v1 では notifyAt の有無が日時指定かどうかの判定基準なので、scheduled===true のみ書き出す)
 	for (const r of repos.reminders.listAll()) {
+		const { scheduled, ...restExtra } = r.extra;
 		const doc: Record<string, unknown> = {
-			...r.extra,
+			...restExtra,
 			id: r.id,
 			userId: r.userId,
 			isChat: r.isChat,
@@ -726,7 +733,7 @@ export function exportToLegacy(db: AiDatabase): ExportToLegacyResult {
 		};
 		if (r.thing !== null) doc.thing = r.thing;
 		if (r.quoteId !== null) doc.quoteId = r.quoteId;
-		if (r.notifyAt !== null) doc.notifyAt = r.notifyAt;
+		if (scheduled === true && r.notifyAt !== null) doc.notifyAt = r.notifyAt;
 		remindsCol.insert(doc);
 	}
 
