@@ -279,7 +279,12 @@ export function createTalkModule(options: TalkModuleOptions = {}): AiModule<Buil
 
 					return false;
 				},
-				...(ctx.extensions.talkContextHook ? { contextHook: ctx.extensions.talkContextHook } : {}),
+				...(ctx.extensions.talkContextHook
+					? {
+							contextHook: (key, rawMsg, rawData) =>
+								ctx.extensions.talkContextHook!(key, rawMsg as BuiltinMessage, rawData, ctx),
+						}
+					: {}),
 			};
 		},
 	};

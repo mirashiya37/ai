@@ -118,6 +118,13 @@ export interface KazutoriPolicy {
 	readonly onCrawlTick?: ((record: GameSessionRecord, elapsedMs: number, ctx: BuiltinModuleContext) => Promise<void>) | undefined;
 }
 
+export type TalkContextHook = (
+	key: string | null,
+	msg: BuiltinMessage,
+	data: unknown,
+	ctx: BuiltinModuleContext,
+) => Promise<void | boolean | HandlerResult>;
+
 /**
  * Milestone 3 の src/extensions/ がベースコードを書き換えずに差し込む拡張ポイント定義。
  * 未指定の項目はすべて v2-base(upstream/master 準拠)の既定挙動にフォールバックする。
@@ -127,7 +134,7 @@ export interface ExtensionPoints {
 	readonly scheduleOverrides?: Readonly<Partial<Record<string, number>>> | undefined;
 	readonly registerExtraJobs?: ((ctx: BuiltinModuleContext) => void) | undefined;
 	readonly talkReactions?: readonly TalkReactionHandler[] | undefined;
-	readonly talkContextHook?: ContextHook | undefined;
+	readonly talkContextHook?: TalkContextHook | undefined;
 	readonly resolveFriendName?: ((friend: FriendHandle) => string | null | undefined) | undefined;
 	readonly onGameWin?: ((event: GameWinEvent, ctx: BuiltinModuleContext) => Promise<void> | void) | undefined;
 	readonly onStreamEvent?: ((type: string, body: unknown, ctx: BuiltinModuleContext) => Promise<void> | void) | undefined;
