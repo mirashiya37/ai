@@ -4,6 +4,7 @@ import path from 'node:path';
 const ROOT = process.cwd();
 const SRC_CORE = path.resolve(ROOT, 'src/core');
 const SRC_BUILTIN = path.resolve(ROOT, 'src/builtin');
+const SRC_EXTENSIONS = path.resolve(ROOT, 'src/extensions');
 
 const IMPORT_RE =
 	/(?:^|[;\n])\s*(?:import|export)\s+(?:type\s+)?(?:[^;]*?\s+from\s+)?['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -62,6 +63,7 @@ function checkLayer(layerName, layerDir, allowedDirs) {
 const violations = [
 	...checkLayer('src/core', SRC_CORE, [SRC_CORE]),
 	...checkLayer('src/builtin', SRC_BUILTIN, [SRC_CORE, SRC_BUILTIN]),
+	...checkLayer('src/extensions', SRC_EXTENSIONS, [SRC_CORE, SRC_BUILTIN, SRC_EXTENSIONS]),
 ];
 
 if (violations.length > 0) {
