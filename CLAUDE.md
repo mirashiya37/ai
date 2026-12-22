@@ -1,15 +1,15 @@
 # CLAUDE.md
 
-`syuilo/ai`(Misskey のBot「藍」)を原点とし、自サーバ向けに再構成する `v2` ブランチ。
-ドキュメントの全体像は [docs/README.md](docs/README.md)、`v2` の設計・境界・マイルストーンは [docs/v2-architecture.md](docs/v2-architecture.md) を参照。
-(`config.json` の項目は [docs/config.md](docs/config.md)、独自機能の仕様は [docs/features.md](docs/features.md) / [docs/nickname.md](docs/nickname.md)、
+`syuilo/ai`(Misskey のBot「藍」)を原点とし、自サーバ向けに再構成した AiOS v2 リポジトリ。
+ドキュメントの全体像は [docs/README.md](docs/README.md)、アーキテクチャ・境界設計は [docs/v2-architecture.md](docs/v2-architecture.md) を参照。
+(設定項目は [docs/config.md](docs/config.md)、独自機能の仕様は [docs/features.md](docs/features.md) / [docs/nickname.md](docs/nickname.md)、
 テストは [docs/testing.md](docs/testing.md)、バージョンと履歴は [docs/versioning.md](docs/versioning.md) / [docs/changelog.md](docs/changelog.md)、
 形態素解析は [docs/morph-analyzer.md](docs/morph-analyzer.md))。
 
 ## ブランチと本番反映
 
-- `custom` が現行本番用。`v2` は再構成用の開発ブランチ(`custom` へ反映するまで本番デプロイは走らない)。`master` は upstream(`syuilo/ai`)の参照用で触らない。
-- **`custom` への push は、CI → イメージのビルド → デプロイの順で、自動的に本番へ反映される。** push の前に、本番に出してよい変更か確認する(`v2` 完了時の切替は、現行 `custom` を `legacy-v1` 等で退避し、ユーザー承認後に実施する)。
+- `custom` が本番用(AiOS v2)。`legacy-v1` は旧 v1 の退避ブランチ、`master` は upstream(`syuilo/ai`)の参照用で触らない。
+- **`custom` への push は、CI → イメージのビルド → デプロイの順で、自動的に本番へ反映される。** push の前に、本番に出してよい変更か確認する。
 - **ドキュメントだけの変更(`docs/`、`CLAUDE.md`、`AGENTS.md`、`README.md` など)をコミットするときは、メッセージに `[skip ci]` を付ける。**
   CI もデプロイも動かない。コード、Dockerfile、ワークフロー、`package.json` を含むコミットには付けない(本番に反映されなくなる)。
   **コミットメッセージのどこかにこの文字列があるだけで効く**(本文で「付けない」と説明するときも同じ。実際に起きた)。
@@ -80,12 +80,11 @@
 
 ## バージョン
 
-- バージョンは `package.json` の `_v`(`<upstream>-mk<X>.<Y>.<Z>`、例: `2.0.1-mk2.1.0`)。X は破壊的変更、Y は機能追加、Z は不具合修正。
-- 機能や修正を入れたときは、`_v` を上げ、[docs/changelog.md](docs/changelog.md) に追記する。**push していない変更は1つのバージョンにまとめる**
-  (機能ごとのコミットでは上げず、push の直前に、前回 push した版から1回だけ、`chore:` コミットで上げる)。
+- バージョンは `package.json` の `_v` にカレンダーバージョニング(`YYYY.M.PATCH`、ゼロ埋めなし、例: `2026.12.0`)で記載する。
+- 機能追加や不具合修正を入れたときは、`_v` を上げ、[docs/changelog.md](docs/changelog.md) に追記する。**push していない変更は1つのバージョンにまとめる**
+  (機能ごとのコミットでは上げず、push の直前に、前回リリースした版から1回だけ、`chore:` コミットで上げる)。
   `docs`・`chore`・`ci`・`refactor`・`test` では上げない。Git のタグは付けない。
-- `v2` では、本番切替時に `<upstream>-mkX.Y.Z` 形式からカレンダーバージョニング（`YYYY.M.PATCH`、ゼロ埋めなし）へ移行する方針(`v2` 開発中のバージョン確定は切替直前に行う)。
-- 破壊的変更の定義や、複数の種類が混ざるときの扱いは [docs/versioning.md](docs/versioning.md) を参照。
+- 破壊的変更の定義や運用詳細は [docs/versioning.md](docs/versioning.md) を参照。
 
 ## 実行環境
 
@@ -103,7 +102,7 @@ Gemini(Antigravity) と Claude を連携させて開発を進める。
   - **高推論(Carbon / High)**: 新機能の設計・仕様整理、複雑な不具合の原因調査、`upstream/master` マージ時の競合解消。
   - **主力(Neon / Medium)**: 日常のメイン実装(機能追加・不具合修正)、単体テストの作成・実行、Docker 動作確認、`docs/features.md` や `docs/config.md` の更新。
   - **軽量・高速(Flash)**: コードベース内の簡単な調査、定型作業(`_v`・`docs/changelog.md` の更新、コミット・push、`gh` でのデプロイ確認、軽微な修正)。
-- **Claude**: 実装差分(`git diff` や直近コミット)のクロスレビュー、および藍のセリフ(`src/serifs.ts` など)の表現・口調調整を担当する。
+- **Claude**: 実装差分(`git diff` や直近コミット)のクロスレビュー、および藍のセリフ(`src/builtin/serifs.ts` / `src/extensions/serifs-ext.ts` など)の表現・口調調整を担当する。
 - **クロスレビュー**: コミットや push の前に、実装担当とは別モデルで `.agents/skills/cross-review/SKILL.md` の観点に沿ってレビューする。レビュー結果の受け渡しには `.reviews/`(Git 管理外、既定は `.reviews/latest.md`)を使う。
   - **`v2` の各マイルストーンでは、実装前に詳細設計書を作成してクロスレビューを実施し、ユーザー承認を得てから実装へ進む。**
   - Gemini が実装・設計した場合は、`.agents/skills/cross-review/scripts/claude-review.mjs` で Claude CLI を読み取り専用で自動呼び出しし、**`--archive` を付けてレビュー履歴を `.reviews/` に記録保存する**(`--mode review` / `final` / `serif`)。

@@ -1,7 +1,7 @@
 # 設定(`.env` / `config.json`)
 
-- **v2 以降(Milestone 1 以降)**: 環境変数(`.env`)を正とし、`config.json` は存在する場合のみ移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値)。見本は [.env.example](../.env.example)。配列4項目はカンマ区切り文字列で指定する。空文字の環境変数は未設定として扱う。
-- **現行 `custom` 系**: `config.json` はリポジトリ(Docker ならスタック)のルートに置く。Git 管理外で、イメージにも入れない。書き方の見本は `example.json`、各項目の型は `src/config.ts`。**変えたら、Bot を再起動する**
+- 環境変数(`.env`)を正とし、`config.json` は存在する場合のみ移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値)。見本は [.env.example](../.env.example)、各項目のスキーマ定義は `src/config.ts`。配列4項目はカンマ区切り文字列で指定する。空文字の環境変数は未設定として扱う。
+- `config.json` や `.env` は Git 管理外で、イメージにも入れない。**設定を変えたら、Bot を再起動する**
   (Docker は `docker compose up -d --force-recreate`。`restart` では反映されないことがある)。
 
 真偽値と数値は二重引用符を付けずに書く(`true` / `false`、`0.6` など。`aichatRandomTalkProbability`・`aichatRandomTalkIntervalMinutes` のみ文字列でもよい)。
@@ -15,7 +15,7 @@
 | `i` | (必須) | 藍として動かすアカウントのアクセストークン。秘密の値 |
 | `master` | なし | マスターのユーザー名(このサーバーのユーザー)。管理コマンド、日次レポート、マスターのあだ名で使う。無ければ、これらは使わない |
 | `serverName` | `このサーバー` | カスタム絵文字チェックの投稿に書く、サーバーの呼び名 |
-| `memoryDir` (`AI_DATA_DIR`) | `data` (v2) / `.` (現行) | 記憶(`ai.db` / `memory.json`)の保存先。Docker では `data` にする(書き込めるのは `data/` だけ)。v2 では既定値を `data` に変更 |
+| `memoryDir` (`AI_DATA_DIR`) | `data` | 記憶(`ai.db` / 移行元 `memory.json`)の保存先。Docker では `data` にする(書き込めるのは `data/` だけ) |
 
 ## 機能の入り切り
 

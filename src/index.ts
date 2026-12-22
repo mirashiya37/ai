@@ -105,7 +105,7 @@ export async function bootV2(options: BootV2Options = {}): Promise<AiRuntime> {
 
 		runtime = new AiRuntime({
 			account,
-			version: baseOnly ? `${pkg._v}-v2-base` : `${pkg._v}-v2`,
+			version: baseOnly ? `${pkg._v}-v2-base` : pkg._v,
 			config,
 			client,
 			stream,

@@ -3,6 +3,26 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2026.12.0
+
+破壊的変更・アーキテクチャ刷新(AiOS v2)・カレンダーバージョニング(`YYYY.M.PATCH`)へ移行
+
+- **アーキテクチャの全面再構成(AiOS v2)**:
+  - `src/core/`(基盤)・`src/builtin/`(標準25モジュール)・`src/extensions/`(独自拡張3モジュール＋各拡張ポイント)の3層構造へ分離し、`AI_V2_BASE_ONLY=true` で素の藍(`v2-base`)として独立起動できる構成にした([v2-architecture.md](v2-architecture.md))。
+  - ルーティング優先順位(`src/routing.ts`)、定時ジョブ時刻表(`src/schedule.ts`)、設定スキーマ(`src/config.ts`)、DB スキーマ(`src/core/db/`)を宣言的に集約した。
+  - TypeScript `strict: true`（型エラー 0 件必須）へ移行し、`@bindThis`・`ts-patch`・`nodemon` 等を廃止して依存パッケージを大幅にスリム化した。
+- **永続化を SQLite (`node:sqlite` WAL モード) へ移行(`data/ai.db`)**:
+  - 1秒ごとの `memory.json` 全量ダンプを廃止し、トランザクション・WAL モードによる堅牢な永続化へ移行した。
+  - 初回起動時に既存の `data/memory.json` / `data/trend.json` を自動検出し、`*.bak-v1-<timestamp>` へバックアップしたうえで自動的に `data/ai.db` へ移行する。
+  - 手動移行・緊急ロールバック用の双方向 CLI `npm run migrate -- import|export` (`node ./built/migrate.js`) を追加した。
+- **画像描画を `@napi-rs/canvas` (Skia) へ移行・Sudachi 常駐化・リバーシ `worker_threads` 化**:
+  - `canvas` (Cairo/Pango) と関連する OS 共有ライブラリ6パッケージを Docker イメージから撤去した。
+  - Sudachi を常駐プロセス(`SudachiMorphService`)化し、リバーシ探索を ESM `worker_threads` へ移行した。
+  - `SIGTERM` 受信時のグレースフル停止(ドレイン＋WS 切断＋SQLite クローズ)を整備した。
+- **設定管理を `.env` 優先 + `config.json` フォールバックへ拡張**:
+  - 環境変数(`.env`)を正とし、既存の `config.json` も存在すればそのまま移行用フォールバックとして読み込む(優先順位: 環境変数 > `config.json` > 既定値。[config.md](config.md))。
+  - `docker-compose.yml` は `env_file` (`.env`) を基本とし、`config.json` マウントは移行用任意コメントへ変更した(既存の `config.json` のみで `docker-compose.yml` を使う場合はコメントを外すか `.env` へ移行する)。
+
 ## 2.0.1-mk6.16.0
 
 機能追加
