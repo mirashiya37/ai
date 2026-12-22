@@ -16,3 +16,4 @@
 | [v2-architecture.md](v2-architecture.md) | `v2` ブランチの再構成設計(`core/` + `builtin/` と `extensions/` の境界、スキーマ、マイルストーン) |
 | [v2-milestone1-design.md](v2-milestone1-design.md) | `v2` Milestone 1(`src/core/` 基盤)の詳細実装設計書 |
 | [v2-milestone2-design.md](v2-milestone2-design.md) | `v2` Milestone 2(`src/builtin/` 標準25モジュール → `v2-base`)の詳細実装設計書 |
+| [v2-milestone3-design.md](v2-milestone3-design.md) | `v2` Milestone 3(`src/extensions/` 独自拡張の搭載)の詳細実装設計書 |
