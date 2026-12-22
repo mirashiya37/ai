@@ -3,6 +3,14 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2026.12.2
+
+仕様調整
+
+- 「〇〇って知ってる？」(`know` モジュール)の既知語句に対する Gemini 豆知識応答の確率(`KNOW_GEMINI_RATE`)と、未知語句をその場で覚える確率(`KNOW_LEARN_RATE`)を、それぞれ 5% から 15% へ引き上げた([features.md](features.md))。
+- 「よく見かけた言葉」ランキング(`trendKeywordsOf`)の抽出対象から地名(国名・地域名)と普通名詞を除外し、2文字以上の固有名詞(人名の姓・名と地名を除く)と 3〜15 文字のカタカナ未登録名詞(OOV)へ絞った([features.md](features.md))。
+- 通常学習の比率制御(`keywordProperRate`、既定 60%)で地名を普通名詞枠(`common`)へまとめ、作品名・サービス名などの固有名詞が埋もれにくくした。
+
 ## 2026.12.1
 
 機能追加
