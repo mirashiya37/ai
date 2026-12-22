@@ -86,7 +86,7 @@
 - 機能や修正を入れたときは、`_v` を上げ、[docs/changelog.md](docs/changelog.md) に追記する。**push していない変更は1つのバージョンにまとめる**
   (機能ごとのコミットでは上げず、push の直前に、前回 push した版から1回だけ、`chore:` コミットで上げる)。
   `docs`・`chore`・`ci`・`refactor`・`test` では上げない。Git のタグは付けない。
-- `v2` では、本番切替時に `<upstream>-mkX.Y.Z` 形式から独自の SemVer へ移行する方針(`v2` 開発中のバージョン確定は切替直前に行う)。
+- `v2` では、本番切替時に `<upstream>-mkX.Y.Z` 形式からカレンダーバージョニング（`YYYY.M.PATCH`、ゼロ埋めなし）へ移行する方針(`v2` 開発中のバージョン確定は切替直前に行う)。
 - 破壊的変更の定義や、複数の種類が混ざるときの扱いは [docs/versioning.md](docs/versioning.md) を参照。
 
 ## 実行環境

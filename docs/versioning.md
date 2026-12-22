@@ -39,7 +39,7 @@
 
 ## upstream を取り込むとき(現行 `custom` 系のみ)
 
-> ※ `v2` ブランチでは `git merge upstream/master` による自動マージを行わず、本番切替時に `<upstream>-mkX.Y.Z` 形式から独自の SemVer へ移行する方針です(以下は現行 `custom` 系の記録として残しています)。
+> ※ `v2` ブランチでは `git merge upstream/master` による自動マージを行わず、本番切替時に `<upstream>-mkX.Y.Z` 形式からカレンダーバージョニング(`YYYY.M.PATCH`、ゼロ埋めなし)へ移行する方針です(以下は現行 `custom` 系の記録として残しています)。
 
 `git merge upstream/master` で `_v` の行が競合したら、upstream の部分だけを新しい値に書き換える。
 フォーク側(`mk` 以降)の番号は変えない。

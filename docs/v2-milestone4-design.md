@@ -23,7 +23,7 @@ Milestone 3 までで完成した AiOS v2（`src/core/` + `src/builtin/` + `src/
    - `.github/workflows/ci.yml` を v2 一本化（strict build + 境界チェック + 全単体テスト）すること。
 4. **ドキュメント最新化とバージョン確定**:
    - `CLAUDE.md`・`AGENTS.md`・`README.md`・`.env.example`・`docs/README.md`・`docs/config.md`・`docs/testing.md`・`docs/features.md`・`docs/morph-analyzer.md`・`docs/versioning.md`・`docs/changelog.md`・`docs/v2-architecture.md` を v2 本番状態へ更新すること（`CLAUDE.md` のビルド・テスト節は Step 4-2 の旧テスト削除と同時に更新する）。
-   - `package.json` の `_v` をユーザー承認済みの独自 SemVer へ更新すること（切替直前に1回だけ実施）。
+   - `package.json` の `_v` を決定済みの CalVer（`YYYY.M.PATCH`）へ更新すること（切替直前に1回だけ実施）。
 5. **本番切替と退避（ユーザー最終承認後のみ実施）**:
    - 現行 `custom` を `legacy-v1` ブランチとして退避・push したうえで、`v2` を `custom` へ反映・push し、`deploy.yml` による本番デプロイおよび稼働確認を行うこと。
 
@@ -124,10 +124,10 @@ node ./built/migrate.js export [--data-dir <dir>] [--out-dir <dir>]
 
 ## 5. バージョン方針・本番切替・ロールバック手順（Step 4-4）
 
-### 5.1 バージョン番号（ユーザー承認事項）
-現行は `<upstream>-mkX.Y.Z` 形式（`2.0.1-mk6.16.0`）です。`CLAUDE.md` の方針どおり、v2 本番切替時に独自 SemVer へ移行します。
-- **推奨案**: `3.0.0`（現行 `2.0.1-mk6.16.0` より確実に大きく、破壊的基盤刷新であることが一目で分かる）
-- **代替案**: `2.0.0`（AiOS v2 の名称と一致させる。ただし文字列・SemVer 比較では `2.0.1-mk6.16.0` より小さく見える点に注意）
+### 5.1 バージョン番号（決定済み）
+現行は `<upstream>-mkX.Y.Z` 形式（`2.0.1-mk6.16.0`）です。v2 本番切替時に **カレンダーバージョニング（CalVer: `YYYY.M.PATCH`、ゼロ埋めなし・Misskey 本体と同一形式）** へ移行します。
+- 例: `2026.12.0` → 同月内の次リリース `2026.12.1` → 翌月 `2027.1.0`
+- 運用ルール（push していない変更は1バージョンにまとめる・`docs`/`chore`/`ci`/`refactor`/`test` のみでは上げない・破壊的変更があるときは `docs/changelog.md` とコミット本文に移行手順を書く・Git タグは付けない）は従来どおり維持する。
 
 ### 5.2 本番切替・緊急ロールバック・再切替手順（ユーザー承認後に実施）
 1. **退避**: 現行 `custom` ブランチの HEAD を `legacy-v1` ブランチとして作成・`origin/legacy-v1` へ push。
