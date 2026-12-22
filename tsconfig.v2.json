@@ -29,6 +29,7 @@
 	},
 	"include": [
 		"src/core/**/*",
+		"src/builtin/**/*",
 		"src/v2-config.ts",
 		"src/routing.ts",
 		"src/schedule.ts"

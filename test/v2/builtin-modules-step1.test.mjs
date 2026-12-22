@@ -1,0 +1,275 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import {
+	createRepositories,
+	CustomEmojiCatalogService,
+	EventRouter,
+	FakeJstClock,
+	LlmService,
+	createMfmService,
+	MisskeyClient,
+	MisskeyStream,
+	openDatabase,
+	Scheduler,
+} from '../../built-v2/core/index.js';
+import { AiRuntime } from '../../built-v2/builtin/runtime/index.js';
+import { createCoreModule } from '../../built-v2/builtin/modules/core/index.js';
+import { createPingModule } from '../../built-v2/builtin/modules/ping/index.js';
+import { createDiceModule } from '../../built-v2/builtin/modules/dice/index.js';
+import { createEmojiModule } from '../../built-v2/builtin/modules/emoji/index.js';
+import { createFollowModule } from '../../built-v2/builtin/modules/follow/index.js';
+import { createWelcomeModule } from '../../built-v2/builtin/modules/welcome/index.js';
+import { createServerModule } from '../../built-v2/builtin/modules/server/index.js';
+import { createSleepReportModule } from '../../built-v2/builtin/modules/sleep-report/index.js';
+
+function createHarness(options = {}) {
+	const db = openDatabase({ filePath: ':memory:' });
+	const repos = createRepositories(db);
+	const clock = new FakeJstClock(options.nowMs ?? Date.parse('2026-12-22T12:00:00+09:00'));
+
+	if (options.lastWakingAt !== undefined) {
+		repos.kv.set('meta', 'root', { lastWakingAt: options.lastWakingAt }, options.lastWakingAt);
+	}
+
+	const apiCalls = [];
+	let noteSeq = 1;
+	const client = new MisskeyClient({
+		apiUrl: 'https://example.test/api',
+		token: 't',
+		fetchFn: async (url, init) => {
+			const endpoint = String(url).replace('https://example.test/api/', '');
+			const body = init?.body ? JSON.parse(String(init.body)) : {};
+			apiCalls.push({ endpoint, body });
+
+			if (endpoint === 'notes/create') {
+				return new Response(
+					JSON.stringify({ createdNote: { id: `bot-note-${noteSeq++}`, text: body.text ?? null } }),
+					{ status: 200 },
+				);
+			}
+			if (endpoint === 'users/show') {
+				return new Response(
+					JSON.stringify({
+						id: body.userId ?? 'u1',
+						username: 'alice',
+						name: 'Alice',
+						host: null,
+						isFollowing: options.isFollowing ?? false,
+					}),
+					{ status: 200 },
+				);
+			}
+			return new Response(JSON.stringify({}), { status: 200 });
+		},
+	});
+
+	const sockets = [];
+	const stream = new MisskeyStream({
+		wsUrl: 'wss://example.test',
+		token: 't',
+		webSocketFactory: () => {
+			const ws = new EventEmitter();
+			ws.readyState = 1;
+			ws.sent = [];
+			ws.send = (d) => ws.sent.push(JSON.parse(d));
+			ws.close = () => {
+				ws.readyState = 3;
+				ws.emit('close');
+			};
+			sockets.push(ws);
+			queueMicrotask(() => ws.emit('open'));
+			return ws;
+		},
+	});
+
+	const router = new EventRouter({
+		contexts: repos.contexts,
+		selfUserId: 'bot',
+		onReact: async (noteId, reaction) => {
+			await client.api('notes/reactions/create', { noteId, reaction });
+		},
+		sleepFn: async () => {},
+	});
+	const scheduler = new Scheduler({ clock, kv: repos.kv, timers: repos.timers });
+
+	const runtime = new AiRuntime({
+		account: { id: 'bot', name: '藍', username: 'ai', host: null },
+		version: '2.0.0-base',
+		config: {
+			host: 'https://example.test',
+			wsUrl: 'wss://example.test',
+			apiUrl: 'https://example.test/api',
+			i: 't',
+			master: 'masteruser',
+			serverName: 'テスト鯖',
+			memoryDir: 'data',
+			sudachi: 'sudachipy',
+			notingEnabled: true,
+			chartEnabled: true,
+			keywordEnabled: false,
+			reversiEnabled: false,
+			serverMonitoring: options.serverMonitoring ?? false,
+			checkEmojisEnabled: false,
+			aichatRandomTalkEnabled: false,
+			aichatRandomTalkProbability: 0.02,
+			aichatRandomTalkIntervalMinutes: 720,
+			aichatGroundingWithGoogleSearchAlwaysEnabled: false,
+		},
+		client,
+		stream,
+		db,
+		repos,
+		router,
+		scheduler,
+		clock,
+		mfm: createMfmService(),
+		morph: { analyze: async () => [], analyzeBatch: async () => [] },
+		render: { createCanvas: () => { throw new Error('unused'); } },
+		llm: new LlmService({ apiKey: undefined }),
+		emojiCatalog: new CustomEmojiCatalogService({ client, clock }),
+		sleepFn: async () => {},
+		refreshUserOnMessage: false,
+	});
+
+	const emitChannel = (channelName, type, body) => {
+		const ws = sockets[0];
+		const conn = ws.sent.find((m) => m.type === 'connect' && m.body.channel === channelName);
+		assert.ok(conn, `channel ${channelName} should be connected`);
+		ws.emit('message', JSON.stringify({ type: 'channel', body: { id: conn.body.id, type, body } }));
+	};
+
+	return { runtime, repos, clock, apiCalls, emitChannel };
+}
+
+const STEP1_MANIFEST = {
+	stages: {
+		SYSTEM_MASTER: ['core'],
+		PRE_TALK_FEATURE: [],
+		NATURAL_TALK: [],
+		POST_TALK_FEATURE: ['emoji', 'dice', 'ping', 'follow'],
+	},
+	passiveOnly: ['welcome', 'server', 'sleep-report'],
+};
+
+function registerStep1Modules(runtime, opts = {}) {
+	runtime.registerModules([
+		createCoreModule(),
+		createPingModule(),
+		createDiceModule({ rng: opts.diceRng ?? (() => 0.5) }),
+		createEmojiModule({ rng: opts.emojiRng ?? (() => 0) }),
+		createFollowModule(),
+		createWelcomeModule({ renoteDelayMs: 10, reactDelayMs: 20 }),
+		createServerModule({ sampleIntervalMs: 10, checkIntervalMs: 25, warnCooldownMs: 60_000 }),
+		createSleepReportModule(),
+	]);
+}
+
+test('Step 2-1 modules: core (名前記憶コンテキスト・引き継ぎ・modules・version) + ping + dice + emoji + follow', async () => {
+	const h = createHarness({ isFollowing: false });
+	try {
+		registerStep1Modules(h.runtime);
+		h.runtime.start(STEP1_MANIFEST);
+		await new Promise((r) => setTimeout(r, 15));
+
+	const sendMention = async (id, text, replyId = null) => {
+		h.emitChannel('main', 'mention', {
+			id,
+			createdAt: '2026-12-22T03:00:00.000Z',
+			userId: 'u1',
+			user: { id: 'u1', name: 'Alice', username: 'alice', host: null },
+			text,
+			cw: null,
+			visibility: 'public',
+			replyId,
+			renoteId: null,
+		});
+		await new Promise((r) => setTimeout(r, 25));
+	};
+
+	// 1. ping
+	await sendMention('m1', '@ai ping');
+	assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text === 'PONG!'));
+
+	// 2. dice (2d6 with rng=0.5 -> 4 4)
+	await sendMention('m2', '@ai 2d6');
+	assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text === '4 4 です！'));
+
+	// 3. emoji
+	await sendMention('m3', '@ai 絵文字');
+	assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text.includes('こんなのはどうですか？→')));
+
+	// 4. core: version & modules
+	await sendMention('m4', '@ai version');
+	assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text.includes('v2.0.0-base')));
+	await sendMention('m5', '@ai modules');
+	assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text.includes('sleep-report')));
+
+	// 5. core: setName (敬称なし -> 「さん付け？」 -> 「はい」で「ありすさん」確定)
+	const beforeCount = h.apiCalls.length;
+	await sendMention('m6', '@ai ありすって呼んで');
+	const sanCall = h.apiCalls.slice(beforeCount).find((c) => c.endpoint === 'notes/create');
+	assert.equal(sanCall.body.text, 'さん付けした方がいいですか？');
+
+	const botReplyId = h.repos.contexts.listAll()[0].noteId;
+	await sendMention('m7', '@ai はい', botReplyId);
+	assert.equal(h.repos.friends.getByUserId('u1').name, 'ありすさん');
+
+	// 6. follow: users/show 再取得 -> 未フォローなので following/create + like リアクション
+		await sendMention('m8', '@ai フォローして');
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'following/create' && c.body.userId === 'u1'));
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/reactions/create' && c.body.noteId === 'm8' && c.body.reaction === 'like'));
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('Step 2-1 passive modules: welcome (初投稿歓迎) & sleep-report (2時間睡眠報告) & server (CPU警告)', async () => {
+	const now = Date.parse('2026-12-22T12:00:00+09:00');
+	const h = createHarness({
+		nowMs: now,
+		lastWakingAt: now - 2 * 60 * 60 * 1000, // 2時間前
+		serverMonitoring: true,
+	});
+	try {
+		registerStep1Modules(h.runtime);
+		h.runtime.start(STEP1_MANIFEST);
+		await new Promise((r) => setTimeout(r, 15));
+
+	// sleep-report が起動時に2時間睡眠報告を投稿
+	assert.ok(
+		h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text === 'んぅ、2時間くらい寝ちゃってたみたいです'),
+	);
+
+	// welcome: isFirstNote のローカル投稿に RN と congrats リアクション
+	h.emitChannel('localTimeline', 'note', {
+		id: 'first-note-1',
+		isFirstNote: true,
+		userId: 'newbie',
+		user: { id: 'newbie', name: 'New', username: 'newbie', host: null },
+		text: 'はじめまして',
+		cw: null,
+		visibility: 'public',
+		replyId: null,
+		renoteId: null,
+		createdAt: '2026-12-22T03:00:00.000Z',
+	});
+
+	// server: 高負荷 CPU(0.95) で警告投稿
+	h.emitChannel('serverStats', 'stats', { cpu_usage: 0.95 });
+
+	await new Promise((r) => setTimeout(r, 120));
+
+	assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.renoteId === 'first-note-1'));
+	assert.ok(
+		h.apiCalls.some((c) => c.endpoint === 'notes/reactions/create' && c.body.noteId === 'first-note-1' && c.body.reaction === 'congrats'),
+	);
+		assert.ok(
+			h.apiCalls.some(
+				(c) => c.endpoint === 'notes/create' && c.body.text === 'サーバーの負荷が高そうです。大丈夫でしょうか...？',
+			),
+		);
+	} finally {
+		await h.runtime.stop();
+	}
+});

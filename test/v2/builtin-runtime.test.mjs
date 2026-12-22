@@ -1,0 +1,558 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import {
+	createRepositories,
+	CustomEmojiCatalogService,
+	EventRouter,
+	FakeJstClock,
+	LlmService,
+	createMfmService,
+	MisskeyClient,
+	MisskeyStream,
+	openDatabase,
+	Scheduler,
+} from '../../built-v2/core/index.js';
+import {
+	AiRuntime,
+	BuiltinMessage,
+	byLove,
+	choosePool,
+	FriendHandle,
+	includes,
+	isMaster,
+	isSameJstDay,
+	notifyMaster,
+	or,
+	replyWithMention,
+	withMention,
+} from '../../built-v2/builtin/runtime/index.js';
+import { genItem } from '../../built-v2/builtin/vocabulary.js';
+
+function createFakeWsFactory() {
+	const sockets = [];
+	const factory = () => {
+		const ws = new EventEmitter();
+		ws.readyState = 1;
+		ws.sent = [];
+		ws.send = (data) => ws.sent.push(JSON.parse(data));
+		ws.close = () => {
+			ws.readyState = 3;
+			ws.emit('close');
+		};
+		sockets.push(ws);
+		queueMicrotask(() => ws.emit('open'));
+		return ws;
+	};
+	return { factory, sockets };
+}
+
+function createMinimalConfig() {
+	return {
+		host: 'https://example.test',
+		wsUrl: 'wss://example.test',
+		apiUrl: 'https://example.test/api',
+		i: 'secret-token',
+		master: 'masteruser',
+		serverName: 'テスト鯖',
+		memoryDir: 'data',
+		sudachi: 'sudachipy',
+		notingEnabled: true,
+		chartEnabled: true,
+		keywordEnabled: false,
+		reversiEnabled: false,
+		serverMonitoring: false,
+		checkEmojisEnabled: false,
+		aichatRandomTalkEnabled: false,
+		aichatRandomTalkProbability: 0.02,
+		aichatRandomTalkIntervalMinutes: 720,
+		aichatGroundingWithGoogleSearchAlwaysEnabled: false,
+	};
+}
+
+test('helpers: includes / or / choosePool / isMaster / byLove / isSameJstDay / mention / notifyMaster', async () => {
+	assert.equal(includes('ｱｲｳｴｵ', ['あいう']), true);
+	assert.equal(or('藍ちゃんおはよー！', ['おはよ']), true);
+	assert.equal(or('セーラー', ['セーラー']), true);
+
+	assert.deepEqual(choosePool(['a'], ['b'], 0.6, () => 0.2), ['a']);
+	assert.deepEqual(choosePool([], ['b'], 0.6, () => 0.2), ['b']);
+
+	assert.equal(isMaster({ username: 'admin', host: null }, 'admin'), true);
+	assert.equal(isMaster({ username: 'admin', host: 'remote.test' }, 'admin'), false);
+	assert.equal(isMaster({ username: 'admin', host: null }, undefined), false);
+
+	assert.equal(
+		byLove({ love: 6, name: '太郎' }, { normal: 'N', love: (n) => `L:${n}`, hate: 'H' }),
+		'L:太郎',
+	);
+	assert.equal(
+		byLove({ love: -3, name: '太郎' }, { normal: 'N', love: 'L', hate: 'H' }),
+		'H',
+	);
+
+	// 日付互換: slash 形式(Y/M1/D)と ISO 形式(YYYY-MM-DD)
+	const clock = new FakeJstClock(Date.parse('2026-10-12T12:00:00+09:00'));
+	assert.equal(isSameJstDay('2026-10-12', clock), true);
+	assert.equal(isSameJstDay('2026/10/12', clock), true);
+	assert.equal(isSameJstDay('2026/10/11', clock), false);
+	// slash モードでは 10月12日(新形式) が 11月12日 と衝突しない
+	const nov12 = new FakeJstClock(Date.parse('2026-11-12T12:00:00+09:00'));
+	assert.equal(isSameJstDay('2026-10-12', nov12, { legacyFormat: 'slash' }), false);
+	assert.equal(isSameJstDay('2026-10-12', nov12, { legacyFormat: 'hyphen0' }), true);
+
+	const noteMsg = { isChat: false, user: { username: 'alice', host: 'remote.example' }, reply: async (t) => t };
+	assert.equal(withMention(noteMsg, 'hello'), '@alice@remote.example hello');
+	assert.equal(await replyWithMention(noteMsg, 'hello'), '@alice@remote.example hello');
+	const chatMsg = { isChat: true, user: { username: 'alice', host: null }, reply: async (t) => t };
+	assert.equal(withMention(chatMsg, 'hello'), 'hello');
+
+	const sentChats = [];
+	const ok = await notifyMaster(
+		{
+			client: {
+				api: async (ep) => (ep === 'users/show' ? { id: 'u-master' } : {}),
+			},
+			sendChat: async (uid, params) => {
+				sentChats.push({ uid, params });
+			},
+		},
+		'masteruser',
+		'テスト通知',
+	);
+	assert.equal(ok, true);
+	assert.deepEqual(sentChats, [{ uid: 'u-master', params: { text: 'テスト通知' } }]);
+});
+
+test('vocabulary: genItem() は決定的に同じ出力を返す(引き継ぎコード互換)', () => {
+	const a = genItem('2026/11/22@user-1');
+	const b = genItem('2026/11/22@user-1');
+	assert.equal(a, b);
+	assert.ok(a.length > 0);
+});
+
+test('FriendHandle: 親愛度の1日上限(旧 Y/M1/D 互換)・減算・incLoveOncePerDay・引き継ぎコード', () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { friends } = createRepositories(db);
+		const clock = new FakeJstClock(Date.parse('2026-12-22T10:00:00+09:00'));
+		const deps = { friends, clock };
+
+		const user = { id: 'u1', name: 'Alice', username: 'alice', host: null };
+		const f = FriendHandle.getOrCreate(user, deps);
+
+		// 旧 Y/M1/D 形式で既に2回上がっていた状態を再現
+		f.doc.extra.lastLoveIncrementedAt = '2026/12/22';
+		f.doc.extra.todayLoveIncrements = 2;
+		f.save();
+
+		f.incLove(1); // 合計3 -> OK
+		assert.equal(f.love, 1);
+		f.incLove(1); // 当日上限3到達 -> 無視
+		assert.equal(f.love, 1);
+
+		// 翌日にリセット
+		clock.setMs(Date.parse('2026-12-23T00:01:00+09:00'));
+		assert.equal(f.incLoveOncePerDay('kazutori', 'lastWonAt'), true);
+		assert.equal(f.incLoveOncePerDay('kazutori', 'lastWonAt'), false);
+		assert.equal(f.love, 2);
+
+		// 名前設定後、負になると名前を忘れる
+		f.updateName('ありすさん');
+		assert.equal(f.name, 'ありすさん');
+		f.decLove(3);
+		assert.equal(f.love, -1);
+		assert.equal(f.name, null);
+
+		// 引き継ぎコード生成 & 別ユーザーへの記憶引き継ぎ
+		f.updateName('ありすちゃん');
+		const code = f.generateTransferCode();
+		const f2 = FriendHandle.getOrCreate({ id: 'u2', name: 'Alice2', username: 'alice2', host: null }, deps);
+		assert.equal(f2.transferMemory('存在しないコード'), false);
+		assert.equal(f2.transferMemory(code), true);
+		assert.equal(f2.name, 'ありすちゃん');
+
+		// 競合再現テスト: 同一ユーザーの別ハンドルBが遅れて updateUser しても、ハンドルAの incLove/updateName が消えない
+		const handleA = FriendHandle.lookup('u1', deps);
+		const handleB = FriendHandle.lookup('u1', deps);
+		handleA.updateName('新しい名前');
+		handleA.incLove(1);
+		const expectedLove = handleA.love;
+		handleB.updateUser({ name: 'Alice Updated' });
+		assert.equal(handleB.name, '新しい名前');
+		assert.equal(handleB.love, expectedLove);
+		assert.equal(handleA.user.name, 'Alice Updated');
+	} finally {
+		db.close();
+	}
+});
+
+test('BuiltinMessage: extractedText と followers→specified 返信公開範囲マッピング', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { friends } = createRepositories(db);
+		const clock = new FakeJstClock(Date.parse('2026-12-22T10:00:00+09:00'));
+		const user = { id: 'u1', name: 'Alice', username: 'alice', host: null };
+		const friend = FriendHandle.getOrCreate(user, { friends, clock });
+		const posted = [];
+
+		const msg = new BuiltinMessage(
+			{
+				id: 'note-1',
+				createdAt: '2026-12-22T01:00:00.000Z',
+				userId: 'u1',
+				user,
+				text: '@ai@example.test ありすって呼んで',
+				cw: null,
+				visibility: 'followers',
+				replyId: null,
+				renoteId: null,
+			},
+			false,
+			friend,
+			{
+				host: 'https://example.test',
+				accountUsername: 'ai',
+				post: async (p) => {
+					posted.push(p);
+					return { id: 'reply-1' };
+				},
+				sendChat: async () => ({}),
+				sleepFn: async () => {},
+			},
+		);
+
+		assert.equal(msg.extractedText, 'ありすって呼んで');
+		await msg.reply('了解！');
+		assert.equal(posted.length, 1);
+		assert.equal(posted[0].visibility, 'specified');
+		assert.deepEqual(posted[0].visibleUserIds, ['u1']);
+	} finally {
+		db.close();
+	}
+});
+
+test('AiRuntime: マニフェスト1対1検証・優先度順登録・冪等 stop() と永続タイマー保持', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	const repos = createRepositories(db);
+	const clock = new FakeJstClock(Date.parse('2026-12-22T10:00:00+09:00'));
+	const { factory, sockets } = createFakeWsFactory();
+	const stream = new MisskeyStream({ wsUrl: 'wss://example.test', token: 't', webSocketFactory: factory });
+	const client = new MisskeyClient({
+		apiUrl: 'https://example.test/api',
+		token: 't',
+		fetchFn: async () => new Response(JSON.stringify({}), { status: 200 }),
+	});
+	const router = new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', sleepFn: async () => {} });
+	const scheduler = new Scheduler({ clock, kv: repos.kv, timers: repos.timers });
+	let morphDisposed = 0;
+
+	const runtime = new AiRuntime({
+		account: { id: 'bot', name: '藍', username: 'ai', host: null },
+		version: '2.0.0-test',
+		config: createMinimalConfig(),
+		client,
+		stream,
+		db,
+		repos,
+		router,
+		scheduler,
+		clock,
+		mfm: createMfmService(),
+		morph: {
+			analyze: async () => [],
+			analyzeBatch: async () => [],
+			dispose: async () => {
+				morphDisposed++;
+			},
+		},
+		render: { createCanvas: () => { throw new Error('unused'); } },
+		llm: new LlmService({ apiKey: undefined }),
+		emojiCatalog: new CustomEmojiCatalogService({ client, clock }),
+		sleepFn: async () => {},
+		refreshUserOnMessage: false,
+	});
+
+	const callOrder = [];
+	// わざと逆順で登録してもマニフェスト順で呼ばれることを検証
+	runtime.registerModules([
+		{
+			name: 'second',
+			install: () => ({
+				mentionHook: async () => {
+					callOrder.push('second');
+					return true;
+				},
+			}),
+		},
+		{
+			name: 'first',
+			install: () => ({
+				mentionHook: async () => {
+					callOrder.push('first');
+					return false;
+				},
+			}),
+		},
+		{
+			name: 'passive',
+			install: (ctx) => {
+				ctx.scheduleTimer('passive', 60_000, { keep: true });
+				return {};
+			},
+		},
+	]);
+
+	// マニフェスト不一致は起動エラー
+	assert.throws(() => {
+		runtime.start({
+			stages: {
+				SYSTEM_MASTER: ['first'],
+				PRE_TALK_FEATURE: [],
+				NATURAL_TALK: [],
+				POST_TALK_FEATURE: [],
+			},
+			passiveOnly: [],
+		});
+	}, /mismatch/);
+
+	// 正しいマニフェストで起動
+	runtime.start({
+		stages: {
+			SYSTEM_MASTER: ['first'],
+			PRE_TALK_FEATURE: [],
+			NATURAL_TALK: [],
+			POST_TALK_FEATURE: ['second'],
+		},
+		passiveOnly: ['passive'],
+	});
+
+	// メンションイベントを流して優先度順を検証
+	await new Promise((r) => setTimeout(r, 10));
+	const mainConnect = sockets[0].sent.find((m) => m.type === 'connect' && m.body.channel === 'main');
+	sockets[0].emit(
+		'message',
+		JSON.stringify({
+			type: 'channel',
+			body: {
+				id: mainConnect.body.id,
+				type: 'mention',
+				body: {
+					id: 'n1',
+					createdAt: '2026-12-22T01:00:00.000Z',
+					userId: 'u1',
+					user: { id: 'u1', name: 'U', username: 'u', host: null },
+					text: '@ai hi',
+					cw: null,
+					visibility: 'public',
+					replyId: null,
+					renoteId: null,
+				},
+			},
+		}),
+	);
+	await new Promise((r) => setTimeout(r, 20));
+	assert.deepEqual(callOrder, ['first', 'second']);
+
+	// 永続タイマーは stop() 前に DB に残っており、stop() は冪等に1回だけ dispose する
+	assert.equal(repos.timers.listAll().length, 1);
+	await Promise.all([runtime.stop(), runtime.stop()]);
+	assert.equal(morphDisposed, 1);
+});
+
+test('AiRuntime: チャット(chatUser 接続・再利用・read・fromUser 補完・タイムアウト dispose) / reply / renote', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	const repos = createRepositories(db);
+	const clock = new FakeJstClock(Date.parse('2026-12-22T10:00:00+09:00'));
+	const { factory, sockets } = createFakeWsFactory();
+	const stream = new MisskeyStream({ wsUrl: 'wss://example.test', token: 't', webSocketFactory: factory });
+	const apiCalls = [];
+	const client = new MisskeyClient({
+		apiUrl: 'https://example.test/api',
+		token: 't',
+		fetchFn: async (url, init) => {
+			const endpoint = String(url).replace('https://example.test/api/', '');
+			const body = init?.body ? JSON.parse(String(init.body)) : {};
+			apiCalls.push({ endpoint, body });
+			return new Response(JSON.stringify({}), { status: 200 });
+		},
+	});
+	const router = new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', sleepFn: async () => {} });
+	const scheduler = new Scheduler({ clock, kv: repos.kv, timers: repos.timers });
+
+	const received = [];
+	const runtime = new AiRuntime({
+		account: { id: 'bot', name: '藍', username: 'ai', host: null },
+		version: '2.0.0-test',
+		config: createMinimalConfig(),
+		client,
+		stream,
+		db,
+		repos,
+		router,
+		scheduler,
+		clock,
+		mfm: createMfmService(),
+		morph: { analyze: async () => [], analyzeBatch: async () => [] },
+		render: { createCanvas: () => { throw new Error('unused'); } },
+		llm: new LlmService({ apiKey: undefined }),
+		emojiCatalog: new CustomEmojiCatalogService({ client, clock }),
+		sleepFn: async () => {},
+		chatTimeoutMs: 50,
+		refreshUserOnMessage: false,
+	});
+
+	try {
+		runtime.registerModule({
+			name: 'echo',
+			install: () => ({
+				mentionHook: async (msg) => {
+					received.push({ id: msg.id, isChat: msg.isChat, username: msg.user.username, text: msg.text });
+					return true;
+				},
+			}),
+		});
+
+		runtime.start({
+			stages: {
+				SYSTEM_MASTER: ['echo'],
+				PRE_TALK_FEATURE: [],
+				NATURAL_TALK: [],
+				POST_TALK_FEATURE: [],
+			},
+			passiveOnly: [],
+		});
+
+		await new Promise((r) => setTimeout(r, 15));
+		const ws = sockets[0];
+		const mainConnect = ws.sent.find((m) => m.type === 'connect' && m.body.channel === 'main');
+
+		// 1. newChatMessage -> chatUser チャンネル購読
+		ws.emit(
+			'message',
+			JSON.stringify({
+				type: 'channel',
+				body: {
+					id: mainConnect.body.id,
+					type: 'newChatMessage',
+					body: {
+						id: 'chat-1',
+						createdAt: '2026-12-22T01:00:00.000Z',
+						fromUserId: 'u-chat',
+						fromUser: { id: 'u-chat', name: 'Chatter', username: 'chatter', host: null },
+						text: 'こんにちは',
+					},
+				},
+			}),
+		);
+		await new Promise((r) => setTimeout(r, 15));
+
+		const chatConnects1 = ws.sent.filter((m) => m.type === 'connect' && m.body.channel === 'chatUser');
+		assert.equal(chatConnects1.length, 1);
+
+		// 2. 同じユーザーから再度 newChatMessage が来ても重複接続しない
+		ws.emit(
+			'message',
+			JSON.stringify({
+				type: 'channel',
+				body: {
+					id: mainConnect.body.id,
+					type: 'newChatMessage',
+					body: {
+						id: 'chat-1b',
+						createdAt: '2026-12-22T01:00:01.000Z',
+						fromUserId: 'u-chat',
+						fromUser: { id: 'u-chat', name: 'Chatter', username: 'chatter', host: null },
+						text: 'もう一通',
+					},
+				},
+			}),
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		assert.equal(ws.sent.filter((m) => m.type === 'connect' && m.body.channel === 'chatUser').length, 1);
+
+		// 3. chatUser チャンネルからの message (fromUser 省略) -> read 送信 + fromUser 補完
+		ws.emit(
+			'message',
+			JSON.stringify({
+				type: 'channel',
+				body: {
+					id: chatConnects1[0].body.id,
+					type: 'message',
+					body: {
+						id: 'chat-2',
+						createdAt: '2026-12-22T01:00:02.000Z',
+						fromUserId: 'u-chat',
+						text: 'つづき',
+					},
+				},
+			}),
+		);
+		await new Promise((r) => setTimeout(r, 15));
+
+		assert.ok(
+			ws.sent.some(
+				(m) => m.type === 'ch' && m.body.id === chatConnects1[0].body.id && m.body.type === 'read' && m.body.body.id === 'chat-2',
+			),
+		);
+		assert.ok(received.some((r) => r.id === 'chat-2' && r.isChat === true && r.username === 'chatter'));
+
+		// 4. reply イベント
+		ws.emit(
+			'message',
+			JSON.stringify({
+				type: 'channel',
+				body: {
+					id: mainConnect.body.id,
+					type: 'reply',
+					body: {
+						id: 'reply-note-1',
+						createdAt: '2026-12-22T01:00:03.000Z',
+						userId: 'u2',
+						user: { id: 'u2', name: 'Bob', username: 'bob', host: null },
+						text: 'リプライ本文',
+						cw: null,
+						visibility: 'public',
+						replyId: 'bot-note-0',
+						renoteId: null,
+					},
+				},
+			}),
+		);
+
+		// 5. renote イベント(本文あり) -> love リアクション
+		ws.emit(
+			'message',
+			JSON.stringify({
+				type: 'channel',
+				body: {
+					id: mainConnect.body.id,
+					type: 'renote',
+					body: {
+						id: 'rn-note-1',
+						createdAt: '2026-12-22T01:00:04.000Z',
+						userId: 'u2',
+						user: { id: 'u2', name: 'Bob', username: 'bob', host: null },
+						text: '引用RN',
+						cw: null,
+						visibility: 'public',
+						replyId: null,
+						renoteId: 'bot-note-0',
+					},
+				},
+			}),
+		);
+
+		// 6. chatTimeoutMs(50ms) 経過で chatUser が disconnect される
+		await new Promise((r) => setTimeout(r, 70));
+		assert.ok(received.some((r) => r.id === 'reply-note-1' && r.isChat === false));
+		assert.ok(
+			apiCalls.some(
+				(c) => c.endpoint === 'notes/reactions/create' && c.body.noteId === 'rn-note-1' && c.body.reaction === 'love',
+			),
+		);
+		assert.ok(ws.sent.some((m) => m.type === 'disconnect' && m.body.id === chatConnects1[0].body.id));
+	} finally {
+		await runtime.stop();
+	}
+});
