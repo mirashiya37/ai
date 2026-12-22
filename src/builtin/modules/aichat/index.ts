@@ -140,7 +140,10 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 					systemText += '返答のルール2:Google search with grounding.';
 				}
 				if (policy?.preparePrompt) {
-					systemText = await policy.preparePrompt(systemText, ctx);
+					systemText = await policy.preparePrompt(systemText, ctx, {
+						question: params.question,
+						history: params.history,
+					});
 				}
 
 				const parts: GeminiPart[] = [{ text: params.question }];
@@ -253,6 +256,11 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 
 				if (policy?.postProcessReply) {
 					text = await policy.postProcessReply(text, ctx);
+				}
+
+				if (!text.trim()) {
+					void msg.reply(ctx.serifs.aichat.error(exist.type));
+					return { handled: false, reacted: false };
 				}
 
 				const reply = (await msg.reply(ctx.serifs.aichat.post(text, exist.type))) as Note | undefined;

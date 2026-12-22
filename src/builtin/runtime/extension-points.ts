@@ -52,11 +52,16 @@ export type AiChatAccessResult =
 	| { readonly allowed: true }
 	| { readonly allowed: false; readonly reply?: string | undefined; readonly handled?: boolean | undefined };
 
+export interface AiChatPromptContext {
+	readonly question: string;
+	readonly history: readonly { readonly role: string; readonly content: string }[];
+}
+
 export interface AiChatPolicy {
 	readonly checkAccess?: ((msg: BuiltinMessage, ctx: BuiltinModuleContext) => AiChatAccessResult) | undefined;
 	readonly resolveModel?: ((requestedVariant: string | undefined, previousModel: string | undefined, ctx: BuiltinModuleContext) => string) | undefined;
 	readonly prepareQuestion?: ((question: string, ctx: BuiltinModuleContext) => Promise<string> | string) | undefined;
-	readonly preparePrompt?: ((basePrompt: string, ctx: BuiltinModuleContext) => Promise<string> | string) | undefined;
+	readonly preparePrompt?: ((basePrompt: string, ctx: BuiltinModuleContext, info?: AiChatPromptContext) => Promise<string> | string) | undefined;
 	readonly postProcessReply?: ((text: string, ctx: BuiltinModuleContext) => Promise<string> | string) | undefined;
 }
 
