@@ -207,11 +207,12 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 				const friend = ctx.lookupFriend(msg.userId);
 				const friendName = friend?.name ?? msg.user.name ?? msg.user.username;
 
-				const question = extractedText
+				const rawQuestion = extractedText
 					.replace(/aichat/i, '')
 					.replace(reKigoType, '')
 					.replace(GROUNDING_TARGET, '')
 					.trim();
+				const question = policy?.prepareQuestion ? await policy.prepareQuestion(rawQuestion, ctx) : rawQuestion;
 
 				if (exist.type !== TYPE_GEMINI) {
 					void msg.reply(ctx.serifs.aichat.nothing(exist.type));

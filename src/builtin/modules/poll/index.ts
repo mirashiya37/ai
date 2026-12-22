@@ -149,6 +149,10 @@ export function createPollModule(options: PollModuleOptions = {}): AiModule<Buil
 				},
 
 				timeoutCallback: async (rawData) => {
+					if (policy?.onTimeout) {
+						const handled = await policy.onTimeout(rawData, ctx);
+						if (handled) return;
+					}
 					const data = rawData as PollTimeoutData | undefined;
 					if (!data) return;
 

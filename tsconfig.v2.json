@@ -30,6 +30,7 @@
 	"include": [
 		"src/core/**/*",
 		"src/builtin/**/*",
+		"src/extensions/**/*",
 		"src/v2-config.ts",
 		"src/v2-index.ts",
 		"src/routing.ts",

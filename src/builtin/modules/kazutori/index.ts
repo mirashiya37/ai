@@ -10,11 +10,80 @@ interface KazutoriVote {
 	readonly number: number;
 }
 
-interface KazutoriGameData extends Record<string, unknown> {
+export interface KazutoriGameData extends Record<string, unknown> {
 	votes: KazutoriVote[];
 	isEnded: boolean;
 	startedAt: number;
 	postId: string;
+	limitMinutes?: number | undefined;
+}
+
+export interface StartKazutoriResult {
+	readonly started: boolean;
+	readonly reason?: 'already_started' | 'cooldown' | 'in_progress' | undefined;
+	readonly postId?: string | undefined;
+}
+
+const startingContexts = new WeakSet<BuiltinModuleContext>();
+
+/**
+ * 数取りゲームを新規開始する共通ヘルパー(メンション手動起動・拡張の自動開催の両方から利用)。
+ * ctx 単位で排他制御し、手動起動と自動開催の同時実行による二重開催を防ぐ
+ * (`AiRuntime` が全モジュールへ共有する単一 `ctx` インスタンスを前提とする)。
+ * 前提: kazutori モジュールが登録済みであること。
+ */
+export async function startKazutoriGame(
+	ctx: BuiltinModuleContext,
+	options: { readonly limitMinutes?: number | undefined } = {},
+): Promise<StartKazutoriResult> {
+	if (startingContexts.has(ctx)) {
+		return { started: false, reason: 'in_progress' };
+	}
+	startingContexts.add(ctx);
+	try {
+		const limitMinutes = options.limitMinutes ?? ctx.extensions.kazutoriPolicy?.limitMinutes ?? 10;
+		const all = ctx.repos.gameSessions.listByType('kazutori');
+		const recent = all.length === 0 ? null : all[all.length - 1]!;
+
+		if (recent) {
+			const recentData = recent.data as KazutoriGameData;
+			if (!recentData.isEnded) {
+				return { started: false, reason: 'already_started', postId: recentData.postId };
+			}
+			if (ctx.clock.nowMs() - recentData.startedAt < 60 * 60 * 1000) {
+				return { started: false, reason: 'cooldown' };
+			}
+		}
+
+		const post = await ctx.post({
+			text: ctx.serifs.kazutori.intro(limitMinutes),
+		});
+
+		const now = ctx.clock.nowMs();
+		const gameData: KazutoriGameData = {
+			votes: [],
+			isEnded: false,
+			startedAt: now,
+			postId: post.id,
+			limitMinutes,
+		};
+
+		ctx.repos.gameSessions.upsert({
+			id: post.id,
+			gameType: 'kazutori',
+			status: 'active',
+			data: gameData,
+			createdAt: now,
+			updatedAt: now,
+		});
+
+		ctx.subscribeReply('kazutori', null, false, post.id);
+		ctx.log('kazutori', 'New kazutori game started');
+		await ctx.extensions.kazutoriPolicy?.onGameStarted?.(post.id, limitMinutes, ctx);
+		return { started: true, postId: post.id };
+	} finally {
+		startingContexts.delete(ctx);
+	}
 }
 
 export interface KazutoriModuleOptions {
@@ -33,7 +102,6 @@ export function createKazutoriModule(options: KazutoriModuleOptions = {}): AiMod
 		install(ctx): InstalledHooks {
 			const policy = ctx.extensions.kazutoriPolicy;
 			const limitMinutes = policy?.limitMinutes ?? 10;
-			let starting = false;
 
 			const finishGame = async (record: GameSessionRecord) => {
 				const game = record.data as KazutoriGameData;
@@ -108,8 +176,18 @@ export function createKazutoriModule(options: KazutoriModuleOptions = {}): AiMod
 				if (!record) return;
 
 				const game = record.data as KazutoriGameData;
-				if (ctx.clock.nowMs() - game.startedAt >= limitMinutes * 60 * 1000) {
+				const effectiveLimit = typeof game.limitMinutes === 'number' ? game.limitMinutes : limitMinutes;
+				const elapsedMs = ctx.clock.nowMs() - game.startedAt;
+				if (elapsedMs >= effectiveLimit * 60 * 1000) {
 					await finishGame(record);
+					return;
+				}
+				if (policy?.onCrawlTick) {
+					try {
+						await policy.onCrawlTick(record, elapsedMs, ctx);
+					} catch (err) {
+						ctx.log('kazutori', `onCrawlTick hook failed: ${String(err)}`);
+					}
 				}
 			};
 
@@ -125,55 +203,15 @@ export function createKazutoriModule(options: KazutoriModuleOptions = {}): AiMod
 					const msg = rawMsg as BuiltinMessage;
 					if (!msg.includes(['数取り'])) return false;
 
-					const all = ctx.repos.gameSessions.listByType('kazutori');
-					const recent = all.length === 0 ? null : all[all.length - 1]!;
-
-					if (recent) {
-						const recentData = recent.data as KazutoriGameData;
-						if (!recentData.isEnded) {
-							void msg.reply(ctx.serifs.kazutori.alreadyStarted, {
-								renote: recentData.postId,
-							});
-							return true;
-						}
-
-						if (ctx.clock.nowMs() - recentData.startedAt < 60 * 60 * 1000) {
+					const res = await startKazutoriGame(ctx, { limitMinutes });
+					if (!res.started) {
+						if (res.reason === 'already_started' && res.postId) {
+							void msg.reply(ctx.serifs.kazutori.alreadyStarted, { renote: res.postId });
+						} else if (res.reason === 'cooldown') {
 							void msg.reply(ctx.serifs.kazutori.matakondo);
-							return true;
 						}
 					}
-
-					if (starting) return true;
-					starting = true;
-					try {
-						const post = await ctx.post({
-							text: ctx.serifs.kazutori.intro(limitMinutes),
-						});
-
-						const now = ctx.clock.nowMs();
-						const gameData: KazutoriGameData = {
-							votes: [],
-							isEnded: false,
-							startedAt: now,
-							postId: post.id,
-						};
-
-						ctx.repos.gameSessions.upsert({
-							id: post.id,
-							gameType: 'kazutori',
-							status: 'active',
-							data: gameData,
-							createdAt: now,
-							updatedAt: now,
-						});
-
-						ctx.subscribeReply('kazutori', null, false, post.id);
-						ctx.log('kazutori', 'New kazutori game started');
-						await policy?.onGameStarted?.(post.id, limitMinutes, ctx);
-						return true;
-					} finally {
-						starting = false;
-					}
+					return true;
 				},
 
 				contextHook: async (_key, rawMsg) => {

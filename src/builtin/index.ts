@@ -33,6 +33,7 @@ export * from './modules/maze/gen-maze.js';
 export * from './modules/maze/render-maze.js';
 export * from './modules/chart/render-chart.js';
 export * from './modules/reversi/engine.js';
+export { startKazutoriGame, type KazutoriGameData, type StartKazutoriResult } from './modules/kazutori/index.js';
 
 /**
  * 標準25モジュール(v2-base)を一括生成するファクトリ。

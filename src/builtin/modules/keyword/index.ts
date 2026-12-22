@@ -20,6 +20,11 @@ export function createKeywordModule(options: KeywordModuleOptions = {}): AiModul
 			const maxMs = policy?.maxIntervalMs ?? DEFAULT_LEARN_INTERVAL_MS;
 
 			const learn = async (): Promise<void> => {
+				if (policy?.runLearn) {
+					await policy.runLearn(ctx, rng);
+					return;
+				}
+
 				const tl = await ctx.client.api<Note[]>('notes/local-timeline', { limit: 30 });
 				const interestedNotes = tl.filter(
 					(note) => note.userId !== ctx.account.id && note.text != null && note.cw == null,

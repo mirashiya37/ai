@@ -279,6 +279,7 @@ export function createTalkModule(options: TalkModuleOptions = {}): AiModule<Buil
 
 					return false;
 				},
+				...(ctx.extensions.talkContextHook ? { contextHook: ctx.extensions.talkContextHook } : {}),
 			};
 		},
 	};

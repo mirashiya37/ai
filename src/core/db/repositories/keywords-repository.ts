@@ -123,6 +123,34 @@ export class KeywordsRepository {
 		return rows.map(rowToKeyword);
 	}
 
+	/** 指定時刻以降(>= afterMs)に覚えた語句を ID 順で取得する(「最近覚えた言葉」アンケート用) */
+	listKeywordsLearnedAfter(afterMs: number): LearnedKeywordRecord[] {
+		const rows = this.db.raw
+			.prepare('SELECT * FROM learned_keywords WHERE learned_at >= ? ORDER BY id')
+			.all(afterMs) as unknown as KeywordRow[];
+		return rows.map(rowToKeyword);
+	}
+
+	/**
+	 * 30日忘却用: refreshed_at(未設定なら learned_at) が cutoffMs より古い語句を削除して削除語一覧を返す。
+	 */
+	deleteKeywordsOlderThan(cutoffMs: number): LearnedKeywordRecord[] {
+		const rows = this.db.raw
+			.prepare('DELETE FROM learned_keywords WHERE COALESCE(refreshed_at, learned_at) < ? RETURNING *')
+			.all(cutoffMs) as unknown as KeywordRow[];
+		return rows.sort((a, b) => a.id - b.id).map(rowToKeyword);
+	}
+
+	/**
+	 * 30日忘却用: learned_at が cutoffMs より古い形容詞を削除して削除一覧を返す。
+	 */
+	deleteAdjectivesOlderThan(cutoffMs: number): LearnedAdjectiveRecord[] {
+		const rows = this.db.raw
+			.prepare('DELETE FROM learned_adjectives WHERE learned_at < ? RETURNING *')
+			.all(cutoffMs) as unknown as AdjectiveRow[];
+		return rows.sort((a, b) => a.id - b.id).map(rowToAdjective);
+	}
+
 	listAllKeywords(): LearnedKeywordRecord[] {
 		const rows = this.db.raw
 			.prepare('SELECT * FROM learned_keywords ORDER BY id')

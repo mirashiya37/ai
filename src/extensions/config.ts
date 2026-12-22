@@ -1,0 +1,29 @@
+/**
+ * Extensions 独自拡張の設定構造型。
+ * src/v2-config.ts の extensionsConfigSchema と同形を維持する
+ * (v2-base の独立性を保つため v2-config.ts 側からは参照せず、構成ルート src/v2-index.ts で代入互換を検証する)。
+ */
+export interface ExtensionsConfig {
+	readonly keywordProperRate: number;
+	readonly trendIgnoredKeywords: readonly string[];
+	readonly geminiModel: string;
+	readonly geminiProModel: string;
+	readonly geminiCustomEmojiEnabled: boolean;
+	readonly geminiCustomEmojiCategories: readonly string[];
+	readonly geminiCustomEmojiIgnoredCategories: readonly string[];
+	readonly promptFile?: string | undefined;
+	readonly aichatLocalOnly: boolean;
+	readonly notingGeminiEnabled: boolean;
+	readonly notingGeminiRate: number;
+	readonly notingGeminiPrompt?: string | undefined;
+	readonly notingGeminiPromptFile?: string | undefined;
+	readonly masterNicknameNames: readonly string[];
+	readonly masterNicknameNotify: 'off' | 'mention' | 'chat';
+	readonly masterNicknameMentionVisibility: 'public' | 'home' | 'specified';
+	readonly masterNicknameUpdateName: boolean;
+	readonly masterNicknamePerUserDaily: number;
+	readonly masterNicknameIntervalMinutes: number;
+	readonly masterRenameEnabled: boolean;
+	readonly masterRenameMode: 'approval' | 'immediate';
+	readonly masterRenameApprovalMinutes: number;
+}

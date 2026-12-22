@@ -1,4 +1,4 @@
-import type { HandlerResult, Note } from '../../core/index.js';
+import type { ContextHook, GameSessionRecord, HandlerResult, Note } from '../../core/index.js';
 import type { FriendHandle } from './friend-handle.js';
 import type { BuiltinMessage } from './message-adapter.js';
 import type { BuiltinModuleContext } from './module-context.js';
@@ -30,6 +30,8 @@ export interface GameWinEvent {
 export interface KeywordPolicy {
 	readonly minIntervalMs?: number | undefined;
 	readonly maxIntervalMs?: number | undefined;
+	/** 指定時は標準学習の代わりにこの関数を学習本体として実行する */
+	readonly runLearn?: ((ctx: BuiltinModuleContext, rng: () => number) => Promise<void>) | undefined;
 	readonly filterCandidates?: ((notes: readonly Note[]) => Promise<readonly string[]> | readonly string[]) | undefined;
 	readonly onLearnedNote?: ((note: Note, keyword: string, ctx: BuiltinModuleContext) => Promise<void> | void) | undefined;
 	readonly handleMention?: ((msg: BuiltinMessage, ctx: BuiltinModuleContext) => Promise<boolean | HandlerResult | undefined>) | undefined;
@@ -53,6 +55,7 @@ export type AiChatAccessResult =
 export interface AiChatPolicy {
 	readonly checkAccess?: ((msg: BuiltinMessage, ctx: BuiltinModuleContext) => AiChatAccessResult) | undefined;
 	readonly resolveModel?: ((requestedVariant: string | undefined, previousModel: string | undefined, ctx: BuiltinModuleContext) => string) | undefined;
+	readonly prepareQuestion?: ((question: string, ctx: BuiltinModuleContext) => Promise<string> | string) | undefined;
 	readonly preparePrompt?: ((basePrompt: string, ctx: BuiltinModuleContext) => Promise<string> | string) | undefined;
 	readonly postProcessReply?: ((text: string, ctx: BuiltinModuleContext) => Promise<string> | string) | undefined;
 }
@@ -63,6 +66,8 @@ export interface PollPolicy {
 	readonly isManualAllowed?: ((msg: BuiltinMessage, ctx: BuiltinModuleContext) => boolean) | undefined;
 	readonly buildExtraPoll?: ((ctx: BuiltinModuleContext, rng: () => number) => Promise<{ title: string; choices: string[]; noteText?: string } | null>) | undefined;
 	readonly onPollPosted?: ((noteId: string, durationMs: number, ctx: BuiltinModuleContext) => Promise<void> | void) | undefined;
+	/** 永続タイマー発火時フック。true を返したらリマインド処理完了として結果発表をスキップする */
+	readonly onTimeout?: ((data: unknown, ctx: BuiltinModuleContext) => Promise<boolean>) | undefined;
 }
 
 export interface ReminderPolicy {
@@ -99,6 +104,13 @@ export interface KazutoriPolicy {
 	/** 制限時間(分。v2-base 既定: 10) */
 	readonly limitMinutes?: number | undefined;
 	readonly onGameStarted?: ((noteId: string, limitMinutes: number, ctx: BuiltinModuleContext) => Promise<void> | void) | undefined;
+	/**
+	 * 進行中ゲームの監視ティックフック(残り5分/1分リマインド等)。
+	 * 注意: 渡される `record` は crawl 開始時点のスナップショットのため、`await` を挟んで
+	 * `ctx.repos.gameSessions.upsert(...)` する場合は、直前に `findById(record.id)` で
+	 * 最新レコードを読み直してマージすること(並行する投票の取りこぼしを防ぐため)。
+	 */
+	readonly onCrawlTick?: ((record: GameSessionRecord, elapsedMs: number, ctx: BuiltinModuleContext) => Promise<void>) | undefined;
 }
 
 /**
@@ -110,6 +122,7 @@ export interface ExtensionPoints {
 	readonly scheduleOverrides?: Readonly<Partial<Record<string, number>>> | undefined;
 	readonly registerExtraJobs?: ((ctx: BuiltinModuleContext) => void) | undefined;
 	readonly talkReactions?: readonly TalkReactionHandler[] | undefined;
+	readonly talkContextHook?: ContextHook | undefined;
 	readonly resolveFriendName?: ((friend: FriendHandle) => string | null | undefined) | undefined;
 	readonly onGameWin?: ((event: GameWinEvent, ctx: BuiltinModuleContext) => Promise<void> | void) | undefined;
 	readonly onStreamEvent?: ((type: string, body: unknown, ctx: BuiltinModuleContext) => Promise<void> | void) | undefined;
