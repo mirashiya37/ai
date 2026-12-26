@@ -59,6 +59,7 @@ export interface SudachiMorphServiceOptions {
 	mode?: 'resident' | 'oneshot' | undefined;
 	timeoutMs?: number | undefined;
 	logger?: LogFn | undefined;
+	spawnFn?: typeof spawn | undefined;
 }
 
 interface PendingRequest {
@@ -83,6 +84,7 @@ export class SudachiMorphService implements MorphAnalyzer {
 	private readonly mode: 'resident' | 'oneshot';
 	private readonly timeoutMs: number;
 	private readonly logger: LogFn;
+	private readonly spawnFn: typeof spawn;
 
 	private child: ChildProcessWithoutNullStreams | null = null;
 	private stdoutRemainder = '';
@@ -95,6 +97,7 @@ export class SudachiMorphService implements MorphAnalyzer {
 		this.mode = options.mode ?? 'resident';
 		this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 		this.logger = options.logger ?? (() => {});
+		this.spawnFn = options.spawnFn ?? spawn;
 	}
 
 	async tokenize(texts: readonly string[]): Promise<MorphToken[][]> {
@@ -113,7 +116,7 @@ export class SudachiMorphService implements MorphAnalyzer {
 	private runOneshot(normalizedTexts: readonly string[]): Promise<MorphToken[][]> {
 		const input = `${normalizedTexts.join('\n')}\n`;
 		return new Promise((resolve, reject) => {
-			const child = spawn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
+			const child = this.spawnFn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
 				timeout: this.timeoutMs,
 				env: { ...process.env, PYTHONUNBUFFERED: '1' },
 			});
@@ -161,16 +164,18 @@ export class SudachiMorphService implements MorphAnalyzer {
 			return this.child;
 		}
 		this.stdoutRemainder = '';
-		const child = spawn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
+		const child = this.spawnFn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
 			env: { ...process.env, PYTHONUNBUFFERED: '1' },
 		});
 		this.child = child;
 		child.stderr.resume();
 		child.stdin.on('error', () => {});
+		// チャンク境界で UTF-8 マルチバイト文字が分割されても U+FFFD に化けないよう StringDecoder を有効化
+		child.stdout.setEncoding('utf8');
 
-		child.stdout.on('data', (chunk: Buffer) => {
+		child.stdout.on('data', (chunk: string | Buffer) => {
 			if (this.child !== child) return;
-			this.handleStdoutChunk(chunk.toString('utf8'));
+			this.handleStdoutChunk(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
 		});
 
 		child.on('error', (err) => {
