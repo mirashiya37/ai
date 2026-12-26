@@ -229,9 +229,15 @@ test('chart Skia 描画 + maze/chart 定時投稿とメンション応答', asyn
 			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: ['maze', 'chart'] },
 			passiveOnly: [],
 		});
-		await new Promise((r) => setTimeout(r, 40));
+		const waitForUploads = async (expectedCount) => {
+			const deadline = Date.now() + 2000;
+			while (h.uploads.length < expectedCount && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 15));
+			}
+		};
 
 		// 22時台なので maze(既定22時) + chart(override 22時) の2枚がアップロード・投稿される
+		await waitForUploads(2);
 		assert.equal(h.uploads.length, 2);
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text?.includes('#AiMaze')));
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text?.includes('インスタンスの投稿数')));
@@ -239,7 +245,7 @@ test('chart Skia 描画 + maze/chart 定時投稿とメンション応答', asyn
 		// メンションで迷路・チャート
 		await h.sendMention('mz1', '@ai 接待迷路');
 		await h.sendMention('ch1', '@ai チャート');
-		await new Promise((r) => setTimeout(r, 40));
+		await waitForUploads(4);
 		assert.equal(h.uploads.length, 4);
 	} finally {
 		await h.runtime.stop();
