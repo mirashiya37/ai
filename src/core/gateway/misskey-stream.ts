@@ -7,10 +7,13 @@ export interface WebSocketLike {
 	readonly readyState: number;
 	send(data: string): void;
 	close(): void;
+	ping?(): void;
+	terminate?(): void;
 	on(event: 'open', listener: () => void): unknown;
 	on(event: 'close', listener: () => void): unknown;
 	on(event: 'error', listener: (err: Error) => void): unknown;
 	on(event: 'message', listener: (data: WebSocket.RawData) => void): unknown;
+	on(event: 'pong', listener: () => void): unknown;
 }
 
 export interface MisskeyStreamOptions {
@@ -18,6 +21,10 @@ export interface MisskeyStreamOptions {
 	token: string;
 	reconnectBaseMs?: number | undefined;
 	reconnectMaxMs?: number | undefined;
+	reconnectJitterRatio?: number | undefined;
+	heartbeatIntervalMs?: number | undefined;
+	heartbeatTimeoutMs?: number | undefined;
+	randomFn?: (() => number) | undefined;
 	webSocketFactory?: ((url: string) => WebSocketLike) | undefined;
 	logger?: LogFn | undefined;
 }
@@ -83,6 +90,10 @@ export class MisskeyStream extends EventEmitter {
 	private readonly token: string;
 	private readonly reconnectBaseMs: number;
 	private readonly reconnectMaxMs: number;
+	private readonly reconnectJitterRatio: number;
+	private readonly heartbeatIntervalMs: number;
+	private readonly heartbeatTimeoutMs: number;
+	private readonly randomFn: () => number;
 	private readonly webSocketFactory: (url: string) => WebSocketLike;
 	private readonly logger: LogFn;
 
@@ -90,6 +101,8 @@ export class MisskeyStream extends EventEmitter {
 	private state: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed' = 'idle';
 	private reconnectAttempt = 0;
 	private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+	private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+	private heartbeatTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
 	private readonly sendBuffer: string[] = [];
 
 	private readonly sharedPools = new Map<string, InternalPool>();
@@ -102,6 +115,10 @@ export class MisskeyStream extends EventEmitter {
 		this.token = options.token;
 		this.reconnectBaseMs = options.reconnectBaseMs ?? 1_000;
 		this.reconnectMaxMs = options.reconnectMaxMs ?? 30_000;
+		this.reconnectJitterRatio = options.reconnectJitterRatio ?? 0.2;
+		this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 30_000;
+		this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 10_000;
+		this.randomFn = options.randomFn ?? Math.random;
 		this.webSocketFactory = options.webSocketFactory ?? ((url) => new WebSocket(url));
 		this.logger = options.logger ?? (() => {});
 	}
@@ -114,6 +131,7 @@ export class MisskeyStream extends EventEmitter {
 
 	close(): void {
 		this.state = 'closed';
+		this.stopHeartbeat();
 		if (this.reconnectTimer) {
 			clearTimeout(this.reconnectTimer);
 			this.reconnectTimer = null;
@@ -179,6 +197,7 @@ export class MisskeyStream extends EventEmitter {
 
 	private openSocket(): void {
 		if (this.state === 'closed') return;
+		this.stopHeartbeat();
 		if (this.ws) {
 			try {
 				this.ws.close();
@@ -203,6 +222,7 @@ export class MisskeyStream extends EventEmitter {
 			if (this.ws !== ws) return;
 			this.state = 'connected';
 			this.reconnectAttempt = 0;
+			this.startHeartbeat(ws);
 			this.emit('_connected_');
 
 			// 先に全共有/非共有チャンネルを購読(connect)してから、溜めていた ch メッセージを送る
@@ -224,8 +244,14 @@ export class MisskeyStream extends EventEmitter {
 			}
 		});
 
+		ws.on('pong', () => {
+			if (this.ws !== ws) return;
+			this.clearHeartbeatTimeout();
+		});
+
 		ws.on('message', (raw) => {
 			if (this.ws !== ws) return;
+			this.clearHeartbeatTimeout();
 			try {
 				const text = typeof raw === 'string' ? raw : raw.toString('utf8');
 				const parsed = JSON.parse(text) as { type?: string; body?: unknown };
@@ -264,6 +290,7 @@ export class MisskeyStream extends EventEmitter {
 
 		ws.on('close', () => {
 			if (this.ws !== ws) return;
+			this.stopHeartbeat();
 			this.ws = null;
 			if (this.state === 'closed') return;
 			this.state = 'reconnecting';
@@ -272,9 +299,50 @@ export class MisskeyStream extends EventEmitter {
 		});
 	}
 
+	private startHeartbeat(ws: WebSocketLike): void {
+		this.stopHeartbeat();
+		if (this.heartbeatIntervalMs <= 0 || typeof ws.ping !== 'function') return;
+		this.heartbeatTimer = setInterval(() => {
+			if (this.ws !== ws || this.state !== 'connected') return;
+			if (this.heartbeatTimeoutTimer) return;
+			try {
+				ws.ping?.();
+			} catch {
+				// ignore ping errors; timeout will terminate
+			}
+			this.heartbeatTimeoutTimer = setTimeout(() => {
+				this.heartbeatTimeoutTimer = null;
+				if (this.ws !== ws || this.state !== 'connected') return;
+				this.logger('[stream] WebSocket heartbeat timed out; terminating connection');
+				if (typeof ws.terminate === 'function') {
+					ws.terminate();
+				} else {
+					ws.close();
+				}
+			}, this.heartbeatTimeoutMs);
+		}, this.heartbeatIntervalMs);
+	}
+
+	private clearHeartbeatTimeout(): void {
+		if (this.heartbeatTimeoutTimer) {
+			clearTimeout(this.heartbeatTimeoutTimer);
+			this.heartbeatTimeoutTimer = null;
+		}
+	}
+
+	private stopHeartbeat(): void {
+		this.clearHeartbeatTimeout();
+		if (this.heartbeatTimer) {
+			clearInterval(this.heartbeatTimer);
+			this.heartbeatTimer = null;
+		}
+	}
+
 	private scheduleReconnect(): void {
 		if (this.state === 'closed' || this.reconnectTimer) return;
-		const delay = Math.min(this.reconnectBaseMs * Math.pow(2, this.reconnectAttempt), this.reconnectMaxMs);
+		const baseDelay = Math.min(this.reconnectBaseMs * Math.pow(2, this.reconnectAttempt), this.reconnectMaxMs);
+		const jitterFactor = 1 + (this.randomFn() * 2 - 1) * this.reconnectJitterRatio;
+		const delay = Math.max(1, Math.round(baseDelay * jitterFactor));
 		this.reconnectAttempt++;
 		this.reconnectTimer = setTimeout(() => {
 			this.reconnectTimer = null;

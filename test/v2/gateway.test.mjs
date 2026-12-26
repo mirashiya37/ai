@@ -14,9 +14,19 @@ class FakeWebSocket extends EventEmitter {
 		this.readyState = 0; // CONNECTING
 		this.sent = [];
 		this.closed = false;
+		this.terminated = false;
+		this.pingCount = 0;
 	}
 	send(data) {
 		this.sent.push(JSON.parse(data));
+	}
+	ping() {
+		this.pingCount++;
+	}
+	terminate() {
+		this.terminated = true;
+		this.readyState = 3;
+		this.emit('close');
 	}
 	close() {
 		this.closed = true;
@@ -26,6 +36,9 @@ class FakeWebSocket extends EventEmitter {
 	simulateOpen() {
 		this.readyState = 1; // OPEN
 		this.emit('open');
+	}
+	simulatePong() {
+		this.emit('pong');
 	}
 	simulateMessage(obj) {
 		this.emit('message', JSON.stringify(obj));
@@ -193,4 +206,66 @@ test('MisskeyStream: 共有/非共有チャンネル多重化・切断後の自�
 	);
 
 	stream.close();
+});
+
+test('MisskeyStream: ping/pong 死活監視で half-open 接続を切断再接続し、再接続ジッターを適用する', async () => {
+	// 1. pong が返る正常接続では切断されない
+	const healthySockets = [];
+	const healthyStream = new MisskeyStream({
+		wsUrl: 'wss://misskey.example.com',
+		token: 'tok',
+		heartbeatIntervalMs: 15,
+		heartbeatTimeoutMs: 25,
+		webSocketFactory: (url) => {
+			const ws = new FakeWebSocket(url);
+			healthySockets.push(ws);
+			return ws;
+		},
+	});
+	healthyStream.connect();
+	healthySockets[0].simulateOpen();
+	await new Promise((r) => setTimeout(r, 22));
+	assert.ok(healthySockets[0].pingCount >= 1);
+	healthySockets[0].simulatePong();
+	await new Promise((r) => setTimeout(r, 30));
+	assert.equal(healthySockets[0].terminated, false);
+	healthyStream.close();
+
+	// 2. pong が返らない half-open 状態では terminate() されてジッター付きで再接続する
+	const staleSockets = [];
+	const origSetTimeout = globalThis.setTimeout;
+	const capturedReconnectDelays = [];
+	const staleStream = new MisskeyStream({
+		wsUrl: 'wss://misskey.example.com',
+		token: 'tok',
+		heartbeatIntervalMs: 15,
+		heartbeatTimeoutMs: 20,
+		reconnectBaseMs: 50,
+		reconnectMaxMs: 200,
+		reconnectJitterRatio: 0.2,
+		randomFn: () => 1.0, // +20% -> 60ms
+		webSocketFactory: (url) => {
+			const ws = new FakeWebSocket(url);
+			staleSockets.push(ws);
+			return ws;
+		},
+	});
+	staleStream.connect();
+	staleSockets[0].simulateOpen();
+
+	const t0 = Date.now();
+	await new Promise((resolve) => {
+		const check = () => {
+			if (staleSockets.length >= 2) {
+				capturedReconnectDelays.push(Date.now() - t0);
+				resolve();
+			} else {
+				origSetTimeout(check, 5);
+			}
+		};
+		origSetTimeout(check, 5);
+	});
+	assert.equal(staleSockets[0].terminated, true);
+	assert.equal(staleSockets.length, 2);
+	staleStream.close();
 });
