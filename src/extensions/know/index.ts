@@ -116,7 +116,7 @@ export function createKnowModule(
 
 				let tokensList: string[][][];
 				try {
-					tokensList = await ctx.morph.tokenize([normalized]);
+					tokensList = await ctx.morph.tokenize([normalized], { priority: 'interactive' });
 				} catch (err) {
 					ctx.log('know', `Sudachi analysis failed for "${normalized}": ${String(err)}`);
 					return null;

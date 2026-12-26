@@ -4,10 +4,11 @@ import {
 	normalizeForEmojiMatch,
 	type CustomEmojiCatalog,
 	type CustomEmojiEntry,
+	type MorphTokenizeOptions,
 } from '../../core/index.js';
 
 export interface TokenizeLike {
-	tokenize(texts: readonly string[]): Promise<string[][][]>;
+	tokenize(texts: readonly string[], options?: MorphTokenizeOptions): Promise<string[][][]>;
 }
 
 const MAX_ALIASES_IN_PROMPT = 4;
@@ -40,7 +41,7 @@ export async function extractQueryTerms(
 
 	if (morph) {
 		try {
-			const [tokens = []] = await morph.tokenize([cleaned]);
+			const [tokens = []] = await morph.tokenize([cleaned], { priority: 'interactive' });
 			for (const token of tokens) {
 				const surface = token[0];
 				const pos = token[1];

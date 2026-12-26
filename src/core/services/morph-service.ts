@@ -4,12 +4,18 @@ import type { LogFn } from '../types/common.js';
 /** IPADIC 互換トークン列: [表層形, 品詞, 細分類1, 細分類2, 細分類3, 活用型, 活用形, 原形, 読み?] */
 export type MorphToken = string[];
 
+export interface MorphTokenizeOptions {
+	readonly priority?: 'interactive' | 'background' | undefined;
+	readonly chunkSize?: number | undefined;
+}
+
 export interface MorphAnalyzer {
-	tokenize(texts: readonly string[]): Promise<MorphToken[][]>;
+	tokenize(texts: readonly string[], options?: MorphTokenizeOptions): Promise<MorphToken[][]>;
 	dispose?(): void;
 }
 
 export const MORPH_MAX_TEXT_LENGTH = 5000;
+const DEFAULT_CHUNK_SIZE = 100;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const KATAKANA_READING = /^[ァ-ヶー・]+$/;
 
@@ -58,6 +64,7 @@ export interface SudachiMorphServiceOptions {
 	dict?: 'small' | 'core' | 'full' | undefined;
 	mode?: 'resident' | 'oneshot' | undefined;
 	timeoutMs?: number | undefined;
+	defaultChunkSize?: number | undefined;
 	logger?: LogFn | undefined;
 }
 
@@ -68,6 +75,12 @@ interface PendingRequest {
 	timer: ReturnType<typeof setTimeout>;
 	resolve: (result: MorphToken[][]) => void;
 	reject: (err: Error) => void;
+}
+
+interface QueuedChunk {
+	texts: readonly string[];
+	onExecute: () => Promise<void>;
+	isCancelled: () => boolean;
 }
 
 /**
@@ -82,28 +95,32 @@ export class SudachiMorphService implements MorphAnalyzer {
 	private readonly dict: 'small' | 'core' | 'full';
 	private readonly mode: 'resident' | 'oneshot';
 	private readonly timeoutMs: number;
+	private readonly defaultChunkSize: number;
 	private readonly logger: LogFn;
 
 	private child: ChildProcessWithoutNullStreams | null = null;
 	private stdoutRemainder = '';
 	private activeRequest: PendingRequest | null = null;
-	private queue: Promise<void> = Promise.resolve();
+	private readonly interactiveQueue: QueuedChunk[] = [];
+	private readonly backgroundQueue: QueuedChunk[] = [];
+	private draining = false;
 
 	constructor(options: SudachiMorphServiceOptions = {}) {
 		this.command = options.command ?? 'sudachipy';
 		this.dict = options.dict ?? 'full';
 		this.mode = options.mode ?? 'resident';
 		this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+		this.defaultChunkSize = Math.max(1, options.defaultChunkSize ?? DEFAULT_CHUNK_SIZE);
 		this.logger = options.logger ?? (() => {});
 	}
 
-	async tokenize(texts: readonly string[]): Promise<MorphToken[][]> {
+	async tokenize(texts: readonly string[], options?: MorphTokenizeOptions): Promise<MorphToken[][]> {
 		if (texts.length === 0) return [];
 		const normalized = texts.map(normalizeMorphInput);
 		if (this.mode === 'oneshot') {
 			return this.runOneshot(normalized);
 		}
-		return this.enqueueResident(normalized);
+		return this.enqueueResident(normalized, options);
 	}
 
 	dispose(): void {
@@ -134,26 +151,74 @@ export class SudachiMorphService implements MorphAnalyzer {
 		});
 	}
 
-	private enqueueResident(normalizedTexts: readonly string[]): Promise<MorphToken[][]> {
-		let resolveOuter!: (val: MorphToken[][]) => void;
-		let rejectOuter!: (err: unknown) => void;
-		const resultPromise = new Promise<MorphToken[][]>((res, rej) => {
-			resolveOuter = res;
-			rejectOuter = rej;
+	private enqueueResident(
+		normalizedTexts: readonly string[],
+		options?: MorphTokenizeOptions,
+	): Promise<MorphToken[][]> {
+		const priority = options?.priority ?? 'background';
+		const chunkSize = Math.max(1, options?.chunkSize ?? this.defaultChunkSize);
+		const targetQueue = priority === 'interactive' ? this.interactiveQueue : this.backgroundQueue;
+
+		const chunks: (readonly string[])[] = [];
+		for (let i = 0; i < normalizedTexts.length; i += chunkSize) {
+			chunks.push(normalizedTexts.slice(i, i + chunkSize));
+		}
+
+		return new Promise<MorphToken[][]>((resolve, reject) => {
+			const combined: MorphToken[][] = new Array(normalizedTexts.length);
+			let remaining = chunks.length;
+			let failed = false;
+
+			for (let c = 0; c < chunks.length; c++) {
+				const chunkTexts = chunks[c]!;
+				const offset = c * chunkSize;
+				targetQueue.push({
+					texts: chunkTexts,
+					isCancelled: () => failed,
+					onExecute: async () => {
+						if (failed) return;
+						try {
+							const out = await this.executeResidentBatch(chunkTexts);
+							if (failed) return;
+							for (let j = 0; j < out.length; j++) {
+								combined[offset + j] = out[j]!;
+							}
+							remaining--;
+							if (remaining === 0) {
+								resolve(combined);
+							}
+						} catch (err) {
+							if (!failed) {
+								failed = true;
+								reject(err);
+							}
+						}
+					},
+				});
+			}
+
+			this.drainQueue();
 		});
+	}
 
-		this.queue = this.queue
-			.catch(() => {})
-			.then(async () => {
-				try {
-					const out = await this.executeResidentBatch(normalizedTexts);
-					resolveOuter(out);
-				} catch (err) {
-					rejectOuter(err);
+	private drainQueue(): void {
+		if (this.draining) return;
+		this.draining = true;
+
+		void (async () => {
+			try {
+				while (this.interactiveQueue.length > 0 || this.backgroundQueue.length > 0) {
+					const next = this.interactiveQueue.shift() ?? this.backgroundQueue.shift();
+					if (!next || next.isCancelled()) continue;
+					await next.onExecute();
 				}
-			});
-
-		return resultPromise;
+			} finally {
+				this.draining = false;
+				if (this.interactiveQueue.length > 0 || this.backgroundQueue.length > 0) {
+					this.drainQueue();
+				}
+			}
+		})();
 	}
 
 	private ensureResidentChild(): ChildProcessWithoutNullStreams {

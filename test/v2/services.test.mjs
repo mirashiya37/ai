@@ -202,7 +202,7 @@ test(
 
 			// 2バッチ目: 出力が 16KB を超える大きなバッチでも詰まらず返り、UTF-8 文字化け(U+FFFD)が混入しない
 			const largeInputs = Array.from({ length: 60 }, (_, i) => `東京ドームで初音ミクのライブ${i}回目と美味しいラーメン`);
-			const r2 = await svc.tokenize(largeInputs);
+			const r2 = await svc.tokenize(largeInputs, { chunkSize: 20 });
 			assert.equal(r2.length, 60);
 			for (const tokens of r2) {
 				for (const token of tokens) {
@@ -211,6 +211,25 @@ test(
 					}
 				}
 			}
+
+			// 3バッチ目: background チャンク処理中でも interactive 優先リクエストが先に完了する
+			const completionOrder = [];
+			const bgPromise = svc
+				.tokenize(largeInputs, { priority: 'background', chunkSize: 10 })
+				.then((res) => {
+					completionOrder.push('background');
+					return res;
+				});
+			const fgPromise = svc
+				.tokenize(['初音ミク'], { priority: 'interactive' })
+				.then((res) => {
+					completionOrder.push('interactive');
+					return res;
+				});
+			const [bgRes, fgRes] = await Promise.all([bgPromise, fgPromise]);
+			assert.equal(bgRes.length, 60);
+			assert.equal(fgRes[0][0][0], '初音ミク');
+			assert.deepEqual(completionOrder, ['interactive', 'background']);
 		} finally {
 			svc.dispose();
 		}
