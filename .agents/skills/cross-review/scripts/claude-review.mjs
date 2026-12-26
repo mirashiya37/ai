@@ -10,7 +10,7 @@
  * オプション:
  *   --mode <review|final|serif>  レビュー種別 (既定: review)
  *   --target <spec>              対象コミット範囲やファイル等の補足指定
- *   --note <text>                実装側からの申し送り事項（ビルド・テスト・型エラー件数等）
+ *   --note <text>                実装側からの申し送り事項（build / check:boundaries / test 結果等）
  *   --out <path>                 出力先 (既定: <repoRoot>/.reviews/latest.md)
  *   --archive                    タイムスタンプ付きファイルにもコピー保存
  *   --timeout <seconds>          タイムアウト秒数 (既定: 300)
@@ -140,10 +140,10 @@ function git(args, cwd) {
 
 function buildPrompt(opts) {
 	const lines = [
-		'あなたは別モデル（Gemini / Antigravity）が実装した変更をクロスレビューする担当者（Claude）です。',
+		'あなたはメイン開発エージェント（Neon / Antigravity）が実装した変更をクロスレビューする担当者（Claude）です。',
 		'必ず `.agents/skills/cross-review/SKILL.md` と `CLAUDE.md` を読んで、その観点・ルールに従ってレビューしてください。',
 		'',
-		'重要: 今回は読み取り専用モードで実行されています。ファイルの編集・書き込み・コマンドによるコード実行は行わず、レビュー結果の Markdown 本文だけをそのまま出力してください（このスクリプトが `.reviews/latest.md` に保存します）。ビルド・テスト・型エラー件数は実装側からの申し送りを参照してください。',
+		'重要: 今回は読み取り専用モードで実行されています。ファイルの編集・書き込み・コマンドによるコード実行は行わず、レビュー結果の Markdown 本文だけをそのまま出力してください（このスクリプトが `.reviews/latest.md` に保存します）。ビルド・境界チェック・単体テストの結果は実装側からの申し送りを参照してください。',
 		'',
 	];
 
@@ -152,19 +152,19 @@ function buildPrompt(opts) {
 			'## レビュー種別: 実装クロスレビュー（コミット前／作業中差分）',
 			'- `git status`, `git diff`, `git diff --cached` を確認してください。',
 			'- 必要に応じて直近コミット（`git log -n 5 --oneline`）や関連ファイルも確認してください。',
-			'- バグ・エッジケース・公開範囲・upstream 最小差分・共通関数・テストの網羅性・ドキュメントを確認してください。',
+			'- バグ・エッジケース・公開範囲・v2 レイヤー境界（`core` / `builtin` / `extensions`）・不変条件・共通サービス/Repository の活用・テストの網羅性・ドキュメント（`docs/` および `.env.example`）を確認してください。',
 		);
 	} else if (opts.mode === 'final') {
 		lines.push(
 			'## レビュー種別: push 前最終確認（コミット済み変更）',
 			'- `git status` と `git log origin/custom..HEAD --stat`（未 push コミット一覧）および各コミットの `git show` を確認してください。',
-			'- コードの妥当性に加え、コミット分割（`fix` と `refactor` の分離）、コミットメッセージ形式、`[skip ci]` の誤記有無、`package.json` の `_v` と `docs/changelog.md` の整合性を重点的に確認してください。',
+			'- コードの妥当性に加え、コミット分割（`fix` と `refactor` の分離）、コミットメッセージ形式、`[skip ci]` の誤記有無、`package.json` の `_v`（CalVer）と `docs/changelog.md` の整合性を重点的に確認してください。',
 		);
 	} else if (opts.mode === 'serif') {
 		lines.push(
 			'## レビュー種別: 藍のセリフ表現・口調チェック',
-			'- `git diff` や直近コミットにおける `src/serifs.ts` などのセリフ変更を確認してください。',
-			'- 近い場面の既存セリフ（`src/serifs.ts`）やプロジェクトの口調方針と照らし合わせ、言い回しの自然さ・キャラクター性・整合性をレビューし、改善案があれば具体的な文言案を提示してください。',
+			'- `git diff` や直近コミットにおける `src/builtin/serifs.ts` / `src/extensions/serifs-ext.ts` などのセリフ変更を確認してください。',
+			'- 標準セリフ（`src/builtin/serifs.ts`）と独自拡張セリフ（`src/extensions/serifs-ext.ts`）の配置分離、近い場面の既存セリフや口調・表記ルールとの整合性をレビューし、改善案があれば具体的な文言案を提示してください。',
 		);
 	}
 
