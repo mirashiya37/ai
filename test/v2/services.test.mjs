@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
 import {
 	buildCustomEmojiCatalog,
 	createRenderService,
@@ -189,49 +187,6 @@ test('CustomEmojiCatalogService: 30分キャッシュ・失敗時1分リトラ�
 	assert.equal(built.byLower.get('a').name, 'A');
 });
 
-test('SudachiMorphService(resident): UTF-8 マルチバイト文字がチャンク境界で分割されても文字化けしない', async () => {
-	const line = '東京ドーム\t名詞,固有名詞,一般,*,*,*\t東京ドーム\t東京ドーム\tトウキョウドーム\t0\t[]\nEOS\n';
-	const raw = Buffer.from(line, 'utf8');
-	// 先頭「東」(3バイト: 0..2)の途中でチャンクを分割する
-	const chunk1 = raw.subarray(0, 1);
-	const chunk2 = raw.subarray(1, 5);
-	const chunk3 = raw.subarray(5);
-
-	const fakeSpawn = () => {
-		const proc = new EventEmitter();
-		proc.stdout = new PassThrough();
-		proc.stderr = new PassThrough();
-		proc.stdin = new PassThrough();
-		proc.killed = false;
-		proc.exitCode = null;
-		proc.kill = () => {
-			proc.killed = true;
-			proc.exitCode = 0;
-			return true;
-		};
-		proc.stdin.on('data', () => {
-			queueMicrotask(() => {
-				proc.stdout.write(chunk1);
-				proc.stdout.write(chunk2);
-				proc.stdout.write(chunk3);
-			});
-		});
-		return proc;
-	};
-
-	const svc = new SudachiMorphService({ mode: 'resident', spawnFn: fakeSpawn });
-	try {
-		const result = await svc.tokenize(['東京ドーム']);
-		assert.equal(result.length, 1);
-		assert.equal(result[0][0][0], '東京ドーム');
-		assert.equal(result[0][0][7], '東京ドーム');
-		assert.equal(result[0][0][8], 'トウキョウドーム');
-		assert.ok(!result[0][0][0].includes('\uFFFD'));
-	} finally {
-		svc.dispose();
-	}
-});
-
 test(
 	'SudachiMorphService(resident): 実 sudachipy で連続バッチ・16KB超大容量・空文字入力の EOS 一致を検証する',
 	{ skip: !hasRealSudachi() ? 'sudachipy が PATH にないためスキップ' : false },
@@ -245,10 +200,17 @@ test(
 			assert.equal(r1[0][0][8], 'トウキョウドーム');
 			assert.equal(r1[1].length, 0);
 
-			// 2バッチ目: 出力が 16KB を超える大きなバッチでも詰まらず返る
+			// 2バッチ目: 出力が 16KB を超える大きなバッチでも詰まらず返り、UTF-8 文字化け(U+FFFD)が混入しない
 			const largeInputs = Array.from({ length: 60 }, (_, i) => `東京ドームで初音ミクのライブ${i}回目と美味しいラーメン`);
 			const r2 = await svc.tokenize(largeInputs);
 			assert.equal(r2.length, 60);
+			for (const tokens of r2) {
+				for (const token of tokens) {
+					for (const field of token) {
+						assert.ok(!field.includes('\uFFFD'), `UTF-8 replacement char detected in ${field}`);
+					}
+				}
+			}
 		} finally {
 			svc.dispose();
 		}

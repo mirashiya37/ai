@@ -23,7 +23,8 @@ export class AiDatabase {
 	}
 
 	/**
-	 * SQL 文字列をキーに Prepared Statement をキャッシュして返す。
+	 * 静的 SQL 文字列をキーに Prepared Statement をキャッシュして返す。
+	 * 動的に SQL 文字列を組み立てるクエリ(IN 句の可変展開等)には `raw.prepare()` を使うこと。
 	 */
 	prepare(sql: string): StatementSync {
 		let stmt = this.stmtCache.get(sql);

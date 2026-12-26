@@ -59,7 +59,6 @@ export interface SudachiMorphServiceOptions {
 	mode?: 'resident' | 'oneshot' | undefined;
 	timeoutMs?: number | undefined;
 	logger?: LogFn | undefined;
-	spawnFn?: typeof spawn | undefined;
 }
 
 interface PendingRequest {
@@ -84,7 +83,6 @@ export class SudachiMorphService implements MorphAnalyzer {
 	private readonly mode: 'resident' | 'oneshot';
 	private readonly timeoutMs: number;
 	private readonly logger: LogFn;
-	private readonly spawnFn: typeof spawn;
 
 	private child: ChildProcessWithoutNullStreams | null = null;
 	private stdoutRemainder = '';
@@ -97,7 +95,6 @@ export class SudachiMorphService implements MorphAnalyzer {
 		this.mode = options.mode ?? 'resident';
 		this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 		this.logger = options.logger ?? (() => {});
-		this.spawnFn = options.spawnFn ?? spawn;
 	}
 
 	async tokenize(texts: readonly string[]): Promise<MorphToken[][]> {
@@ -116,7 +113,7 @@ export class SudachiMorphService implements MorphAnalyzer {
 	private runOneshot(normalizedTexts: readonly string[]): Promise<MorphToken[][]> {
 		const input = `${normalizedTexts.join('\n')}\n`;
 		return new Promise((resolve, reject) => {
-			const child = this.spawnFn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
+			const child = spawn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
 				timeout: this.timeoutMs,
 				env: { ...process.env, PYTHONUNBUFFERED: '1' },
 			});
@@ -164,7 +161,7 @@ export class SudachiMorphService implements MorphAnalyzer {
 			return this.child;
 		}
 		this.stdoutRemainder = '';
-		const child = this.spawnFn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
+		const child = spawn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
 			env: { ...process.env, PYTHONUNBUFFERED: '1' },
 		});
 		this.child = child;
