@@ -3,6 +3,20 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2026.12.3
+
+不具合修正・性能改善
+
+- **不具合修正**:
+  - 形態素解析(`SudachiMorphService`)の常駐プロセス出力で、大きな出力時のチャンク境界でマルチバイト文字が化けるおそれがあったため、`stdout.setEncoding('utf8')` による安全なデコードへ修正した。あわせて `dispose()` 時の待機キュー破棄を徹底した。
+- **性能・安定性改善**:
+  - SQLite(`AiDatabase`)に静的 SQL 向けの `StatementSync` キャッシュを導入し、全9種 Repository のクエリ実行オーバーヘッドを削減した。
+  - トレンド集計(`TrendRepository.recordBatch`)でバッチ内の投稿をメモリ上に事前集約してから DB 更新するようにし、重複語句への反復更新を削減した。
+  - 迷路画像描画(`render-maze`)の壁線を1パスへバッチ化するとともに、迷路・チャート・トレンドランキングの PNG エンコードを非同期(`canvas.encode('png')`)化してイベントループ阻害を軽減した。
+  - `FriendsRepository` にロールバック連動のインメモリキャッシュを追加し、`FriendHandle` でユーザー情報に変化がない場合の不要な DB 書き込みを抑止した。
+  - `SudachiMorphService` の常駐キューにチャンク分割(既定100件)と会話系優先(`interactive`)レーンを導入し、大量バッチ解析中でも `know` やカスタム絵文字抽出が待たされにくいようにした。
+  - `MisskeyStream` に WebSocket の `ping`/`pong` 死活監視と再接続バックオフのジッター(±20%)を追加し、half-open 接続からの自動復旧を強化した。
+
 ## 2026.12.2
 
 仕様調整
