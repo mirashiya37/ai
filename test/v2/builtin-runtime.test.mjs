@@ -124,6 +124,34 @@ test('helpers: includes / or / choosePool / isMaster / byLove / isSameJstDay / m
 	assert.deepEqual(sentChats, [{ uid: 'u-master', params: { text: 'テスト通知' } }]);
 });
 
+test('FriendHandle.getOrCreate / updateUser: userCache に変更がないときは不要 upsert を行わない', () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { friends } = createRepositories(db);
+		const clock = new FakeJstClock(1000);
+		const deps = { friends, clock };
+		const user = { id: 'u-cache', username: 'alice', name: 'Alice', host: null, isBot: false };
+
+		const h1 = FriendHandle.getOrCreate(user, deps);
+		assert.equal(h1.doc.updatedAt, 1000);
+
+		// 時刻を進めても user 内容が同一なら upsert されず updatedAt が変わらない
+		clock.advanceMs(60_000);
+		const h2 = FriendHandle.getOrCreate({ ...user }, deps);
+		assert.equal(h2.doc.updatedAt, 1000);
+
+		h2.updateUser({ name: 'Alice' });
+		assert.equal(h2.doc.updatedAt, 1000);
+
+		// 値が変わったときは更新される
+		const h3 = FriendHandle.getOrCreate({ ...user, name: 'Alice2' }, deps);
+		assert.equal(h3.doc.updatedAt, 61_000);
+		assert.equal(h3.user.name, 'Alice2');
+	} finally {
+		db.close();
+	}
+});
+
 test('vocabulary: genItem() は決定的に同じ出力を返す(引き継ぎコード互換)', () => {
 	const a = genItem('2026/11/22@user-1');
 	const b = genItem('2026/11/22@user-1');

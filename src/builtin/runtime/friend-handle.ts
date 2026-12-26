@@ -10,6 +10,28 @@ export interface FriendHandleDeps {
 }
 
 /**
+ * patch の各プロパティが既存の userCache と実質的に一致するかを判定する(不要 upsert 抑止用)。
+ */
+function isUserCacheUnchanged(existing: Record<string, unknown>, patch: Partial<User>): boolean {
+	for (const key of Object.keys(patch)) {
+		const nextVal = (patch as Record<string, unknown>)[key];
+		if (!(key in existing)) return false;
+		const prevVal = existing[key];
+		if (Object.is(prevVal, nextVal)) continue;
+		if (
+			prevVal != null &&
+			nextVal != null &&
+			typeof prevVal === 'object' &&
+			typeof nextVal === 'object'
+		) {
+			if (JSON.stringify(prevVal) === JSON.stringify(nextVal)) continue;
+		}
+		return false;
+	}
+	return true;
+}
+
+/**
  * FriendsRepository のラッパー。
  * 親愛度上限(1日最大+3、範囲 -30..100)、引き継ぎコード(genItem() 固定)、
  * モジュール別データ、新旧日付形式互換(YYYY-MM-DD / Y/M1/D)を提供する。
@@ -40,6 +62,10 @@ export class FriendHandle {
 			};
 			deps.friends.upsert(created);
 			return new FriendHandle(created, deps);
+		}
+
+		if (isUserCacheUnchanged(existing.userCache, user)) {
+			return new FriendHandle(existing, deps);
 		}
 
 		const merged: FriendRecord = {
@@ -110,6 +136,7 @@ export class FriendHandle {
 
 	updateUser(user: Partial<User>): void {
 		this.reload();
+		if (isUserCacheUnchanged(this.record.userCache, user)) return;
 		this.record.userCache = { ...this.record.userCache, ...user };
 		this.save();
 	}

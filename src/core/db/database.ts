@@ -16,10 +16,19 @@ export class AiDatabase {
 	private readonly stmtCache = new Map<string, StatementSync>();
 	private closed = false;
 	private txDepth = 0;
+	private rollbackVersion = 0;
 
 	constructor(raw: DatabaseSync, filePath: string) {
 		this.raw = raw;
 		this.filePath = filePath;
+	}
+
+	/**
+	 * トランザクション／SAVEPOINT のロールバック発生回数を返す。
+	 * Repository のインメモリキャッシュ整合性チェックに使用する。
+	 */
+	getRollbackVersion(): number {
+		return this.rollbackVersion;
 	}
 
 	/**
@@ -55,6 +64,7 @@ export class AiDatabase {
 						? 'ROLLBACK'
 						: `ROLLBACK TO SAVEPOINT ${savepointName}; RELEASE SAVEPOINT ${savepointName}`,
 				);
+				this.rollbackVersion++;
 			} catch {
 				// すでにロールバック済み等の場合は元のエラーを優先
 			}

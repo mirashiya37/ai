@@ -271,3 +271,43 @@ test('AiDatabase.prepare: 同一 SQL は同じ StatementSync をキャッシュ�
 		db.close();
 	}
 });
+
+test('FriendsRepository: キャッシュヒット・upsert/delete 反映・ロールバック後の自動無効化', () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { friends } = createRepositories(db);
+		const base = {
+			userId: 'u1',
+			name: 'Alice',
+			love: 10,
+			reversiStrength: null,
+			married: false,
+			perModulesData: {},
+			userCache: { id: 'u1', username: 'alice' },
+			extra: {},
+			updatedAt: 1000,
+		};
+		friends.upsert(base);
+		const r1 = friends.getByUserId('u1');
+		const r2 = friends.getByUserId('u1');
+		assert.equal(r1, r2); // 同一キャッシュインスタンス
+
+		// トランザクション内更新後にロールバックしたらキャッシュも無効化されて DB の元の値に戻る
+		assert.throws(() => {
+			db.transaction(() => {
+				friends.upsert({ ...base, love: 99, updatedAt: 2000 });
+				assert.equal(friends.getByUserId('u1').love, 99);
+				throw new Error('rollback-test');
+			});
+		}, /rollback-test/);
+
+		const afterRollback = friends.getByUserId('u1');
+		assert.equal(afterRollback.love, 10);
+		assert.equal(afterRollback.updatedAt, 1000);
+
+		assert.equal(friends.delete('u1'), true);
+		assert.equal(friends.getByUserId('u1'), undefined);
+	} finally {
+		db.close();
+	}
+});

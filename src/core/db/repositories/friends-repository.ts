@@ -40,18 +40,37 @@ function rowToRecord(row: FriendRow): FriendRecord {
 
 export class FriendsRepository {
 	private readonly db: AiDatabase;
+	private readonly cache = new Map<string, FriendRecord>();
+	private cachedRollbackVersion: number;
 
 	constructor(db: AiDatabase) {
 		this.db = db;
+		this.cachedRollbackVersion = db.getRollbackVersion();
+	}
+
+	private syncCacheVersion(): void {
+		const ver = this.db.getRollbackVersion();
+		if (ver !== this.cachedRollbackVersion) {
+			this.cache.clear();
+			this.cachedRollbackVersion = ver;
+		}
 	}
 
 	getByUserId(userId: string): FriendRecord | undefined {
+		this.syncCacheVersion();
+		const cached = this.cache.get(userId);
+		if (cached) return cached;
+
 		const row = this.db.prepare('SELECT * FROM friends WHERE user_id = ?')
 			.get(userId) as FriendRow | undefined;
-		return row ? rowToRecord(row) : undefined;
+		if (!row) return undefined;
+		const record = rowToRecord(row);
+		this.cache.set(userId, record);
+		return record;
 	}
 
 	upsert(record: FriendRecord): void {
+		this.syncCacheVersion();
 		this.db.prepare(
 				`INSERT INTO friends (
 					user_id, name, love, reversi_strength, married,
@@ -78,16 +97,24 @@ export class FriendsRepository {
 				JSON.stringify(record.extra),
 				record.updatedAt,
 			);
+		this.cache.set(record.userId, record);
 	}
 
 	listAll(): FriendRecord[] {
+		this.syncCacheVersion();
 		const rows = this.db.prepare('SELECT * FROM friends ORDER BY user_id')
 			.all() as unknown as FriendRow[];
-		return rows.map(rowToRecord);
+		const records = rows.map(rowToRecord);
+		for (const record of records) {
+			this.cache.set(record.userId, record);
+		}
+		return records;
 	}
 
 	delete(userId: string): boolean {
+		this.syncCacheVersion();
 		const res = this.db.prepare('DELETE FROM friends WHERE user_id = ?').run(userId);
+		this.cache.delete(userId);
 		return Number(res.changes) > 0;
 	}
 }
