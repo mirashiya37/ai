@@ -59,13 +59,13 @@ export class FriendsRepository {
 	getByUserId(userId: string): FriendRecord | undefined {
 		this.syncCacheVersion();
 		const cached = this.cache.get(userId);
-		if (cached) return cached;
+		if (cached) return structuredClone(cached);
 
 		const row = this.db.prepare('SELECT * FROM friends WHERE user_id = ?')
 			.get(userId) as FriendRow | undefined;
 		if (!row) return undefined;
 		const record = rowToRecord(row);
-		this.cache.set(userId, record);
+		this.cache.set(userId, structuredClone(record));
 		return record;
 	}
 
@@ -97,7 +97,7 @@ export class FriendsRepository {
 				JSON.stringify(record.extra),
 				record.updatedAt,
 			);
-		this.cache.set(record.userId, record);
+		this.cache.set(record.userId, structuredClone(record));
 	}
 
 	listAll(): FriendRecord[] {
@@ -106,7 +106,7 @@ export class FriendsRepository {
 			.all() as unknown as FriendRow[];
 		const records = rows.map(rowToRecord);
 		for (const record of records) {
-			this.cache.set(record.userId, record);
+			this.cache.set(record.userId, structuredClone(record));
 		}
 		return records;
 	}

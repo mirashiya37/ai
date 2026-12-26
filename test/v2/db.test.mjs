@@ -290,7 +290,12 @@ test('FriendsRepository: キャッシュヒット・upsert/delete 反映・ロ�
 		friends.upsert(base);
 		const r1 = friends.getByUserId('u1');
 		const r2 = friends.getByUserId('u1');
-		assert.equal(r1, r2); // 同一キャッシュインスタンス
+		assert.deepEqual(r1, r2);
+		assert.notEqual(r1, r2); // 防御コピーで参照分離されていること
+
+		// 返り値を直接書き換えても upsert しなければキャッシュが汚染されない
+		r1.love = 999;
+		assert.equal(friends.getByUserId('u1').love, 10);
 
 		// トランザクション内更新後にロールバックしたらキャッシュも無効化されて DB の元の値に戻る
 		assert.throws(() => {

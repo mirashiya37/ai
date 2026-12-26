@@ -115,7 +115,7 @@ export class MisskeyStream extends EventEmitter {
 		this.token = options.token;
 		this.reconnectBaseMs = options.reconnectBaseMs ?? 1_000;
 		this.reconnectMaxMs = options.reconnectMaxMs ?? 30_000;
-		this.reconnectJitterRatio = options.reconnectJitterRatio ?? 0.2;
+		this.reconnectJitterRatio = Math.min(1, Math.max(0, options.reconnectJitterRatio ?? 0.2));
 		this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 30_000;
 		this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 10_000;
 		this.randomFn = options.randomFn ?? Math.random;
@@ -321,6 +321,7 @@ export class MisskeyStream extends EventEmitter {
 				}
 			}, this.heartbeatTimeoutMs);
 		}, this.heartbeatIntervalMs);
+		this.heartbeatTimer.unref?.();
 	}
 
 	private clearHeartbeatTimeout(): void {
@@ -342,7 +343,10 @@ export class MisskeyStream extends EventEmitter {
 		if (this.state === 'closed' || this.reconnectTimer) return;
 		const baseDelay = Math.min(this.reconnectBaseMs * Math.pow(2, this.reconnectAttempt), this.reconnectMaxMs);
 		const jitterFactor = 1 + (this.randomFn() * 2 - 1) * this.reconnectJitterRatio;
-		const delay = Math.max(1, Math.round(baseDelay * jitterFactor));
+		const delay = Math.min(
+			this.reconnectMaxMs,
+			Math.max(1, Math.round(baseDelay * jitterFactor)),
+		);
 		this.reconnectAttempt++;
 		this.reconnectTimer = setTimeout(() => {
 			this.reconnectTimer = null;

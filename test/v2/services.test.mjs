@@ -230,6 +230,12 @@ test(
 			assert.equal(bgRes.length, 60);
 			assert.equal(fgRes[0][0][0], '初音ミク');
 			assert.deepEqual(completionOrder, ['interactive', 'background']);
+
+			// dispose() 時は待機キューも破棄され、以降の tokenize() も即 reject される
+			const queuedBeforeDispose = svc.tokenize(largeInputs, { priority: 'background', chunkSize: 10 });
+			svc.dispose();
+			await assert.rejects(queuedBeforeDispose, /disposed/i);
+			await assert.rejects(svc.tokenize(['テスト']), /disposed/i);
 		} finally {
 			svc.dispose();
 		}

@@ -80,12 +80,15 @@ interface PendingRequest {
 interface QueuedChunk {
 	texts: readonly string[];
 	onExecute: () => Promise<void>;
+	onReject: (err: Error) => void;
 	isCancelled: () => boolean;
 }
 
 /**
  * Sudachi (SudachiDict full) による形態素解析サービス。
- * - resident モード(既定): PYTHONUNBUFFERED=1 で単一プロセスを常駐させ、排他キューで直列解析する。
+ * - resident モード(既定): PYTHONUNBUFFERED=1 で単一プロセスを常駐させ、
+ *   既定100件チャンク分割＋interactive 優先 / background 通常の2レーンで直列解析する
+ *   (interactive が常に優先されるため、会話中の応答が大量バッチに塞がれない)。
  *   タイムアウトや異常終了時はプロセスを破棄し、次回リクエストで自動再起動する。
  *   ※常駐子プロセスがイベントループを生かし続けるため、Bot 終了時(SIGTERM 等)に必ず dispose() を呼ぶこと。
  * - oneshot モード: 現行 sudachi.ts と同じく 1 バッチごとにプロセス起動して解析する。
@@ -104,6 +107,7 @@ export class SudachiMorphService implements MorphAnalyzer {
 	private readonly interactiveQueue: QueuedChunk[] = [];
 	private readonly backgroundQueue: QueuedChunk[] = [];
 	private draining = false;
+	private disposed = false;
 
 	constructor(options: SudachiMorphServiceOptions = {}) {
 		this.command = options.command ?? 'sudachipy';
@@ -124,7 +128,16 @@ export class SudachiMorphService implements MorphAnalyzer {
 	}
 
 	dispose(): void {
-		this.resetChild(new Error('SudachiMorphService disposed'));
+		const reason = new Error('SudachiMorphService disposed');
+		this.disposed = true;
+		const pending = [
+			...this.interactiveQueue.splice(0, this.interactiveQueue.length),
+			...this.backgroundQueue.splice(0, this.backgroundQueue.length),
+		];
+		for (const item of pending) {
+			item.onReject(reason);
+		}
+		this.resetChild(reason);
 	}
 
 	private runOneshot(normalizedTexts: readonly string[]): Promise<MorphToken[][]> {
@@ -155,6 +168,9 @@ export class SudachiMorphService implements MorphAnalyzer {
 		normalizedTexts: readonly string[],
 		options?: MorphTokenizeOptions,
 	): Promise<MorphToken[][]> {
+		if (this.disposed) {
+			return Promise.reject(new Error('SudachiMorphService disposed'));
+		}
 		const priority = options?.priority ?? 'background';
 		const chunkSize = Math.max(1, options?.chunkSize ?? this.defaultChunkSize);
 		const targetQueue = priority === 'interactive' ? this.interactiveQueue : this.backgroundQueue;
@@ -169,17 +185,25 @@ export class SudachiMorphService implements MorphAnalyzer {
 			let remaining = chunks.length;
 			let failed = false;
 
+			const rejectOnce = (err: unknown) => {
+				if (!failed) {
+					failed = true;
+					reject(err);
+				}
+			};
+
 			for (let c = 0; c < chunks.length; c++) {
 				const chunkTexts = chunks[c]!;
 				const offset = c * chunkSize;
 				targetQueue.push({
 					texts: chunkTexts,
-					isCancelled: () => failed,
+					isCancelled: () => failed || this.disposed,
+					onReject: (err) => rejectOnce(err),
 					onExecute: async () => {
-						if (failed) return;
+						if (failed || this.disposed) return;
 						try {
 							const out = await this.executeResidentBatch(chunkTexts);
-							if (failed) return;
+							if (failed || this.disposed) return;
 							for (let j = 0; j < out.length; j++) {
 								combined[offset + j] = out[j]!;
 							}
@@ -188,10 +212,7 @@ export class SudachiMorphService implements MorphAnalyzer {
 								resolve(combined);
 							}
 						} catch (err) {
-							if (!failed) {
-								failed = true;
-								reject(err);
-							}
+							rejectOnce(err);
 						}
 					},
 				});
