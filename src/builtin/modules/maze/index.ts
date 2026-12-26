@@ -2,7 +2,7 @@ import type { AiModule, InstalledHooks, NoteFile } from '../../../core/index.js'
 import type { BuiltinMessage, BuiltinModuleContext } from '../../runtime/index.js';
 import { genMaze } from './gen-maze.js';
 import type { MazeComplexity } from './maze.js';
-import { renderMaze, type RenderMazeOptions } from './render-maze.js';
+import { renderMazeAsync, type RenderMazeOptions } from './render-maze.js';
 
 export interface MazeModuleOptions {
 	readonly replyDelayMs?: number | undefined;
@@ -22,7 +22,7 @@ export function createMazeModule(options: MazeModuleOptions = {}): AiModule<Buil
 				const maze = genMaze(seed, size);
 
 				ctx.log('maze', 'Maze rendering...');
-				const data = renderMaze(seed, maze, ctx.render, options.renderOptions);
+				const data = await renderMazeAsync(seed, maze, ctx.render, options.renderOptions);
 
 				ctx.log('maze', 'Image uploading...');
 				return await ctx.client.upload<NoteFile>(data, {

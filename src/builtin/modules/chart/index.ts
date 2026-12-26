@@ -1,7 +1,7 @@
 import type { AiModule, InstalledHooks, NoteFile, User } from '../../../core/index.js';
 import { items } from '../../vocabulary.js';
 import type { BuiltinMessage, BuiltinModuleContext } from '../../runtime/index.js';
-import { renderChart, type ChartSpec } from './render-chart.js';
+import { renderChartAsync, type ChartSpec } from './render-chart.js';
 
 type ChartType = 'userNotes' | 'followers' | 'notes' | 'random';
 
@@ -81,7 +81,7 @@ export function createChartModule(options: ChartModuleOptions = {}): AiModule<Bu
 				}
 
 				ctx.log('chart', 'Chart rendering...');
-				const img = renderChart(spec, ctx.render);
+				const img = await renderChartAsync(spec, ctx.render);
 
 				ctx.log('chart', 'Image uploading...');
 				return await ctx.client.upload<NoteFile>(img, {

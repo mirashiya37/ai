@@ -1,3 +1,4 @@
+import type { Canvas } from '@napi-rs/canvas';
 import type { RenderService } from '../../../core/index.js';
 
 const WIDTH = 1024 + 256;
@@ -25,7 +26,7 @@ export interface ChartSpec {
 	readonly datasets: readonly ChartDataset[];
 }
 
-export function renderChart(chart: ChartSpec, render: RenderService): Buffer {
+function renderChartCanvas(chart: ChartSpec, render: RenderService): Canvas {
 	const canvas = render.createCanvas(WIDTH, HEIGHT);
 	const ctx = canvas.getContext('2d');
 
@@ -50,7 +51,7 @@ export function renderChart(chart: ChartSpec, render: RenderService): Buffer {
 
 	const firstDataset = chart.datasets[0];
 	if (!firstDataset || firstDataset.data.length === 0) {
-		return canvas.toBuffer('image/png');
+		return canvas;
 	}
 
 	const xAxisCount = firstDataset.data.length;
@@ -140,7 +141,15 @@ export function renderChart(chart: ChartSpec, render: RenderService): Buffer {
 		}
 	}
 
-	return canvas.toBuffer('image/png');
+	return canvas;
+}
+
+export function renderChart(chart: ChartSpec, render: RenderService): Buffer {
+	return renderChartCanvas(chart, render).toBuffer('image/png');
+}
+
+export async function renderChartAsync(chart: ChartSpec, render: RenderService): Promise<Buffer> {
+	return await renderChartCanvas(chart, render).encode('png');
 }
 
 function niceScale(lowerBound: number, upperBound: number, ticks: number): number[] {

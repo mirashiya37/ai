@@ -1,4 +1,4 @@
-import type { SKRSContext2D } from '@napi-rs/canvas';
+import type { Canvas, SKRSContext2D } from '@napi-rs/canvas';
 import type { RenderService } from '../../core/index.js';
 
 export interface TrendEntry {
@@ -93,11 +93,11 @@ function truncateText(ctx: SKRSContext2D, text: string, maxWidth: number): strin
 /**
  * 「よく見かけた言葉」の横棒グラフ画像を Skia(@napi-rs/canvas) で 1280x768 PNG バッファとして生成する。
  */
-export function renderRanking(
+function renderRankingCanvas(
 	render: RenderService,
 	items: readonly TrendEntry[],
 	title = '今日よく見かけた言葉',
-): Buffer {
+): Canvas {
 	const fontFamily = render.fontFamily;
 
 	const canvas = render.createCanvas(WIDTH, HEIGHT);
@@ -123,7 +123,7 @@ export function renderRanking(
 	ctx.stroke();
 
 	if (items.length === 0) {
-		return canvas.toBuffer('image/png');
+		return canvas;
 	}
 
 	const ranked = rankItems(items);
@@ -177,5 +177,27 @@ export function renderRanking(
 		ctx.fillText(`${item.count}件`, countRightX, centerY);
 	}
 
-	return canvas.toBuffer('image/png');
+	return canvas;
+}
+
+/**
+ * 「よく見かけた言葉」の横棒グラフ画像を Skia(@napi-rs/canvas) で 1280x768 PNG バッファとして生成する。
+ */
+export function renderRanking(
+	render: RenderService,
+	items: readonly TrendEntry[],
+	title = '今日よく見かけた言葉',
+): Buffer {
+	return renderRankingCanvas(render, items, title).toBuffer('image/png');
+}
+
+/**
+ * 「よく見かけた言葉」の横棒グラフ画像を非同期(libuv スレッドプール)で PNG エンコードする。
+ */
+export async function renderRankingAsync(
+	render: RenderService,
+	items: readonly TrendEntry[],
+	title = '今日よく見かけた言葉',
+): Promise<Buffer> {
+	return await renderRankingCanvas(render, items, title).encode('png');
 }

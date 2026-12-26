@@ -1,5 +1,5 @@
 import gen from 'random-seed';
-import type { SKRSContext2D } from '@napi-rs/canvas';
+import type { Canvas, SKRSContext2D } from '@napi-rs/canvas';
 import type { RenderService } from '../../../core/index.js';
 import type { CellType } from './maze.js';
 import { themes, type MazeTheme } from './themes.js';
@@ -21,12 +21,12 @@ export interface RenderMazeMetadata {
  * Skia(@napi-rs/canvas) を用いて迷路を PNG バッファに描画する。
  * random-seed の乱数消費順(テーマ選択 -> cross セルの立体交差向き)は現行 built/ と完全一致。
  */
-export function renderMazeWithMeta(
+function renderMazeCanvas(
 	seed: string | number,
 	maze: readonly (readonly CellType[])[],
 	render: RenderService,
 	options: RenderMazeOptions = {},
-): { buffer: Buffer; meta: RenderMazeMetadata } {
+): { canvas: Canvas; meta: RenderMazeMetadata } {
 	const imageSize = options.imageSize ?? DEFAULT_IMAGE_SIZE;
 	const margin = options.margin ?? DEFAULT_MARGIN;
 	const mazeAreaSize = imageSize - margin * 2;
@@ -40,12 +40,14 @@ export function renderMazeWithMeta(
 	const ctx = canvas.getContext('2d');
 
 	ctx.fillStyle = colors.bg1;
-	ctx.beginPath();
 	ctx.fillRect(0, 0, imageSize, imageSize);
 
 	ctx.fillStyle = colors.bg2;
-	ctx.beginPath();
 	ctx.fillRect(margin / 2, margin / 2, imageSize - margin, imageSize - margin);
+
+	const cellSize = mazeAreaSize / mazeSize;
+	const wallThickness = cellSize / 6;
+	const wallSegments: number[] = [];
 
 	function drawCell(
 		c: SKRSContext2D,
@@ -58,43 +60,31 @@ export function renderMazeWithMeta(
 		bottom: boolean,
 		mark: boolean,
 	): void {
-		const wallThickness = size / 6;
 		const cellMargin = size / 6;
 		const markerMargin = size / 3;
 
 		c.fillStyle = colors.road;
 		if (left) {
-			c.beginPath();
 			c.fillRect(x, y + cellMargin, size - cellMargin, size - cellMargin * 2);
 		}
 		if (right) {
-			c.beginPath();
 			c.fillRect(x + cellMargin, y + cellMargin, size - cellMargin, size - cellMargin * 2);
 		}
 		if (top) {
-			c.beginPath();
 			c.fillRect(x + cellMargin, y, size - cellMargin * 2, size - cellMargin);
 		}
 		if (bottom) {
-			c.beginPath();
 			c.fillRect(x + cellMargin, y + cellMargin, size - cellMargin * 2, size - cellMargin);
 		}
 
 		if (mark) {
 			c.fillStyle = colors.marker;
-			c.beginPath();
 			c.fillRect(x + markerMargin, y + markerMargin, size - markerMargin * 2, size - markerMargin * 2);
 		}
 
-		c.strokeStyle = colors.wall;
-		c.lineWidth = wallThickness;
-		c.lineCap = 'square';
-
+		// 同じ色・線幅の壁線を配列に積み上げ、全セル走査後に1回の stroke() で一括描画する
 		const line = (ax: number, ay: number, bx: number, by: number) => {
-			c.beginPath();
-			c.moveTo(x + ax, y + ay);
-			c.lineTo(x + bx, y + by);
-			c.stroke();
+			wallSegments.push(x + ax, y + ay, x + bx, y + by);
 		};
 
 		if (left && right && top && bottom) {
@@ -213,7 +203,6 @@ export function renderMazeWithMeta(
 		}
 	}
 
-	const cellSize = mazeAreaSize / mazeSize;
 	for (let x = 0; x < mazeSize; x++) {
 		for (let y = 0; y < mazeSize; y++) {
 			const actualX = margin + cellSize * x;
@@ -239,10 +228,43 @@ export function renderMazeWithMeta(
 		}
 	}
 
+	if (wallSegments.length > 0) {
+		ctx.strokeStyle = colors.wall;
+		ctx.lineWidth = wallThickness;
+		ctx.lineCap = 'square';
+		ctx.beginPath();
+		for (let i = 0; i < wallSegments.length; i += 4) {
+			ctx.moveTo(wallSegments[i]!, wallSegments[i + 1]!);
+			ctx.lineTo(wallSegments[i + 2]!, wallSegments[i + 3]!);
+		}
+		ctx.stroke();
+	}
+
 	return {
-		buffer: canvas.toBuffer('image/png'),
+		canvas,
 		meta: { theme: colors, crossOrientations },
 	};
+}
+
+export function renderMazeWithMeta(
+	seed: string | number,
+	maze: readonly (readonly CellType[])[],
+	render: RenderService,
+	options: RenderMazeOptions = {},
+): { buffer: Buffer; meta: RenderMazeMetadata } {
+	const { canvas, meta } = renderMazeCanvas(seed, maze, render, options);
+	return { buffer: canvas.toBuffer('image/png'), meta };
+}
+
+export async function renderMazeWithMetaAsync(
+	seed: string | number,
+	maze: readonly (readonly CellType[])[],
+	render: RenderService,
+	options: RenderMazeOptions = {},
+): Promise<{ buffer: Buffer; meta: RenderMazeMetadata }> {
+	const { canvas, meta } = renderMazeCanvas(seed, maze, render, options);
+	const buffer = await canvas.encode('png');
+	return { buffer, meta };
 }
 
 export function renderMaze(
@@ -252,4 +274,13 @@ export function renderMaze(
 	options: RenderMazeOptions = {},
 ): Buffer {
 	return renderMazeWithMeta(seed, maze, render, options).buffer;
+}
+
+export async function renderMazeAsync(
+	seed: string | number,
+	maze: readonly (readonly CellType[])[],
+	render: RenderService,
+	options: RenderMazeOptions = {},
+): Promise<Buffer> {
+	return (await renderMazeWithMetaAsync(seed, maze, render, options)).buffer;
 }

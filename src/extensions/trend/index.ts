@@ -254,6 +254,7 @@ export {
 	formatRankingAlt,
 	rankItems,
 	renderRanking,
+	renderRankingAsync,
 	type RankedTrendEntry,
 	type TrendEntry,
 } from './render-ranking.js';

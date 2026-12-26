@@ -17,9 +17,9 @@ import {
 } from '../../built/core/index.js';
 import { AiRuntime } from '../../built/builtin/runtime/index.js';
 import { genMaze as genMazeV2 } from '../../built/builtin/modules/maze/gen-maze.js';
-import { renderMazeWithMeta } from '../../built/builtin/modules/maze/render-maze.js';
+import { renderMazeWithMeta, renderMazeWithMetaAsync } from '../../built/builtin/modules/maze/render-maze.js';
 import { createMazeModule } from '../../built/builtin/modules/maze/index.js';
-import { renderChart } from '../../built/builtin/modules/chart/render-chart.js';
+import { renderChart, renderChartAsync } from '../../built/builtin/modules/chart/render-chart.js';
 import { createChartModule } from '../../built/builtin/modules/chart/index.js';
 import { createKeywordModule } from '../../built/builtin/modules/keyword/index.js';
 import { createCheckCustomEmojisModule } from '../../built/builtin/modules/check-custom-emojis/index.js';
@@ -160,7 +160,7 @@ function createHarness(options = {}) {
 	return { runtime, repos, clock, scheduler, apiCalls, uploads, logs, emitChannel, sendMention };
 }
 
-test('maze 回帰: genMaze が v1 互換ゴールデンハッシュと同一 seed で完全一致 & Skia renderMaze が PNG を生成', () => {
+test('maze 回帰: genMaze が v1 互換ゴールデンハッシュと同一 seed で完全一致 & Skia renderMaze が PNG を生成', async () => {
 	const expectedHashes = {
 		'2026-11-22:default': '6e77006604d6e1a1',
 		'2026-11-22:veryEasy': '6be647c0c916d4a4',
@@ -184,23 +184,26 @@ test('maze 回帰: genMaze が v1 互換ゴールデンハッシュと同一 see
 	const maze = genMazeV2('2026-11-22', 'veryEasy');
 	const out1 = renderMazeWithMeta('2026-11-22', maze, render, { imageSize: 512, margin: 32 });
 	const out2 = renderMazeWithMeta('2026-11-22', maze, render, { imageSize: 512, margin: 32 });
+	const outAsync = await renderMazeWithMetaAsync('2026-11-22', maze, render, { imageSize: 512, margin: 32 });
 	assert.deepEqual(out1.buffer.subarray(0, 8), PNG_SIG);
 	assert.deepEqual(out1.meta, out2.meta);
+	assert.deepEqual(outAsync.meta, out1.meta);
+	assert.deepEqual(outAsync.buffer.subarray(0, 8), PNG_SIG);
 });
 
 test('chart Skia 描画 + maze/chart 定時投稿とメンション応答', async () => {
 	const render = createRenderService();
-	const png = renderChart(
-		{
-			title: '@aliceさんの投稿数',
-			datasets: [
-				{ data: [1, 3, 5, 2, 4] },
-				{ data: [0, 1, 2, 1, 0] },
-			],
-		},
-		render,
-	);
+	const chartSpec = {
+		title: '@aliceさんの投稿数',
+		datasets: [
+			{ data: [1, 3, 5, 2, 4] },
+			{ data: [0, 1, 2, 1, 0] },
+		],
+	};
+	const png = renderChart(chartSpec, render);
+	const pngAsync = await renderChartAsync(chartSpec, render);
 	assert.deepEqual(png.subarray(0, 8), PNG_SIG);
+	assert.deepEqual(pngAsync.subarray(0, 8), PNG_SIG);
 
 	const h = createHarness({
 		nowMs: Date.parse('2026-12-22T22:00:00+09:00'),

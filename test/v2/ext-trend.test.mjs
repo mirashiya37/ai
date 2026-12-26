@@ -17,6 +17,7 @@ import {
 	rankItems,
 	formatRankingAlt,
 	renderRanking,
+	renderRankingAsync,
 	runTrendRankingPost,
 	createTrendModule,
 } from '../../built/extensions/trend/index.js';
@@ -82,7 +83,7 @@ test('trend/countTrendNotes & computeTrendEntries: 重複防止・表記ゆれ�
 	}
 });
 
-test('trend/render-ranking: rankItems・formatRankingAlt(500字制限)・Skia PNG 1280x768生成', () => {
+test('trend/render-ranking: rankItems・formatRankingAlt(500字制限)・Skia PNG 1280x768生成', async () => {
 	const items = [
 		{ keyword: 'ラーメン', count: 10 },
 		{ keyword: 'カレー', count: 10 },
@@ -121,6 +122,12 @@ test('trend/render-ranking: rankItems・formatRankingAlt(500字制限)・Skia PN
 	const emptyPng = renderRanking(render, [], '空');
 	assert.equal(emptyPng.readUInt32BE(16), 1280);
 	assert.equal(emptyPng.readUInt32BE(20), 768);
+
+	// 非同期エンコード版も同一サイズで有効な PNG を返す
+	const asyncPng = await renderRankingAsync(render, items, '今日テスト鯖でよく見かけた言葉');
+	assert.equal(asyncPng.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), true);
+	assert.equal(asyncPng.readUInt32BE(16), 1280);
+	assert.equal(asyncPng.readUInt32BE(20), 768);
 });
 
 test('trend module: 10分収集(初回1ページ・2回目untilId遡り・Bot除外・/forget+設定除外)・lastNoteId保存', async () => {

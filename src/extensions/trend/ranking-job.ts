@@ -2,7 +2,7 @@ import type { NoteFile, TrendBucketRecord, TrendPeriod } from '../../core/index.
 import type { BuiltinModuleContext } from '../../builtin/runtime/index.js';
 import { extSerifs } from '../serifs-ext.js';
 import { filterTrendKeywordsForLearning, learnTrendKeywords } from '../vocabulary-ext/learn-trend-keywords.js';
-import { formatRankingAlt, renderRanking, type TrendEntry } from './render-ranking.js';
+import { formatRankingAlt, renderRankingAsync, type TrendEntry } from './render-ranking.js';
 
 const FULL_JAPANESE_CHAR = /[\u3040-\u309F\u30A0-\u30FF\p{Script=Han}]/u;
 const ANY_JAPANESE_CHAR = /[\u3040-\u309F\u30A0-\u30FF\uFF66-\uFF9F\p{Script=Han}]/u;
@@ -68,7 +68,7 @@ async function uploadRankingImage(
 	filename: string,
 ): Promise<NoteFile> {
 	ctx.log('trend', `Trend ranking rendering (${filename})...`);
-	const rankingImg = renderRanking(ctx.render, trend, title);
+	const rankingImg = await renderRankingAsync(ctx.render, trend, title);
 	const rankingFile = await ctx.client.upload<NoteFile>(rankingImg, {
 		filename,
 		contentType: 'image/png',
