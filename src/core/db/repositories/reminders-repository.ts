@@ -49,8 +49,7 @@ export class RemindersRepository {
 	}
 
 	upsert(record: ReminderRecord): void {
-		this.db.raw
-			.prepare(
+		this.db.prepare(
 				`INSERT INTO reminders (
 					id, user_id, note_id, is_chat, thing, quote_id, notify_at, times, created_at, extra_json
 				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -80,35 +79,31 @@ export class RemindersRepository {
 	}
 
 	getById(id: string): ReminderRecord | undefined {
-		const row = this.db.raw
-			.prepare('SELECT * FROM reminders WHERE id = ?')
+		const row = this.db.prepare('SELECT * FROM reminders WHERE id = ?')
 			.get(id) as ReminderRow | undefined;
 		return row ? rowToRecord(row) : undefined;
 	}
 
 	listByUser(userId: string): ReminderRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM reminders WHERE user_id = ? ORDER BY created_at, id')
+		const rows = this.db.prepare('SELECT * FROM reminders WHERE user_id = ? ORDER BY created_at, id')
 			.all(userId) as unknown as ReminderRow[];
 		return rows.map(rowToRecord);
 	}
 
 	listDue(nowMs: number): ReminderRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM reminders WHERE notify_at IS NOT NULL AND notify_at <= ? ORDER BY notify_at')
+		const rows = this.db.prepare('SELECT * FROM reminders WHERE notify_at IS NOT NULL AND notify_at <= ? ORDER BY notify_at')
 			.all(nowMs) as unknown as ReminderRow[];
 		return rows.map(rowToRecord);
 	}
 
 	listAll(): ReminderRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM reminders ORDER BY created_at, id')
+		const rows = this.db.prepare('SELECT * FROM reminders ORDER BY created_at, id')
 			.all() as unknown as ReminderRow[];
 		return rows.map(rowToRecord);
 	}
 
 	delete(id: string): boolean {
-		const res = this.db.raw.prepare('DELETE FROM reminders WHERE id = ?').run(id);
+		const res = this.db.prepare('DELETE FROM reminders WHERE id = ?').run(id);
 		return Number(res.changes) > 0;
 	}
 }

@@ -48,8 +48,7 @@ export class AiChatRepository {
 	}
 
 	upsert(record: AiChatHistoryRecord): void {
-		this.db.raw
-			.prepare(
+		this.db.prepare(
 				`INSERT INTO aichat_histories (
 					post_id, user_id, type, from_mention, api, grounding, history_json, created_at
 				) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -75,29 +74,25 @@ export class AiChatRepository {
 	}
 
 	getByPostId(postId: string): AiChatHistoryRecord | undefined {
-		const row = this.db.raw
-			.prepare('SELECT * FROM aichat_histories WHERE post_id = ?')
+		const row = this.db.prepare('SELECT * FROM aichat_histories WHERE post_id = ?')
 			.get(postId) as AiChatHistoryRow | undefined;
 		return row ? rowToRecord(row) : undefined;
 	}
 
 	listAll(): AiChatHistoryRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM aichat_histories ORDER BY created_at, post_id')
+		const rows = this.db.prepare('SELECT * FROM aichat_histories ORDER BY created_at, post_id')
 			.all() as unknown as AiChatHistoryRow[];
 		return rows.map(rowToRecord);
 	}
 
 	deleteByPostId(postId: string): boolean {
-		const res = this.db.raw
-			.prepare('DELETE FROM aichat_histories WHERE post_id = ?')
+		const res = this.db.prepare('DELETE FROM aichat_histories WHERE post_id = ?')
 			.run(postId);
 		return Number(res.changes) > 0;
 	}
 
 	deleteOlderThan(cutoffMs: number): number {
-		const res = this.db.raw
-			.prepare('DELETE FROM aichat_histories WHERE created_at < ?')
+		const res = this.db.prepare('DELETE FROM aichat_histories WHERE created_at < ?')
 			.run(cutoffMs);
 		return Number(res.changes);
 	}

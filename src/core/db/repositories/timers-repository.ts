@@ -34,8 +34,7 @@ export class TimersRepository {
 	}
 
 	upsert(record: TimerRecord): void {
-		this.db.raw
-			.prepare(
+		this.db.prepare(
 				`INSERT INTO timers (id, module, fire_at, payload_json, created_at)
 				 VALUES (?, ?, ?, ?, ?)
 				 ON CONFLICT(id) DO UPDATE SET
@@ -54,21 +53,19 @@ export class TimersRepository {
 	}
 
 	listDue(nowMs: number): TimerRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM timers WHERE fire_at <= ? ORDER BY fire_at, id')
+		const rows = this.db.prepare('SELECT * FROM timers WHERE fire_at <= ? ORDER BY fire_at, id')
 			.all(nowMs) as unknown as TimerRow[];
 		return rows.map(rowToRecord);
 	}
 
 	listAll(): TimerRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM timers ORDER BY fire_at, id')
+		const rows = this.db.prepare('SELECT * FROM timers ORDER BY fire_at, id')
 			.all() as unknown as TimerRow[];
 		return rows.map(rowToRecord);
 	}
 
 	delete(id: string): boolean {
-		const res = this.db.raw.prepare('DELETE FROM timers WHERE id = ?').run(id);
+		const res = this.db.prepare('DELETE FROM timers WHERE id = ?').run(id);
 		return Number(res.changes) > 0;
 	}
 }

@@ -46,15 +46,13 @@ export class FriendsRepository {
 	}
 
 	getByUserId(userId: string): FriendRecord | undefined {
-		const row = this.db.raw
-			.prepare('SELECT * FROM friends WHERE user_id = ?')
+		const row = this.db.prepare('SELECT * FROM friends WHERE user_id = ?')
 			.get(userId) as FriendRow | undefined;
 		return row ? rowToRecord(row) : undefined;
 	}
 
 	upsert(record: FriendRecord): void {
-		this.db.raw
-			.prepare(
+		this.db.prepare(
 				`INSERT INTO friends (
 					user_id, name, love, reversi_strength, married,
 					per_modules_data_json, user_cache_json, extra_json, updated_at
@@ -83,14 +81,13 @@ export class FriendsRepository {
 	}
 
 	listAll(): FriendRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM friends ORDER BY user_id')
+		const rows = this.db.prepare('SELECT * FROM friends ORDER BY user_id')
 			.all() as unknown as FriendRow[];
 		return rows.map(rowToRecord);
 	}
 
 	delete(userId: string): boolean {
-		const res = this.db.raw.prepare('DELETE FROM friends WHERE user_id = ?').run(userId);
+		const res = this.db.prepare('DELETE FROM friends WHERE user_id = ?').run(userId);
 		return Number(res.changes) > 0;
 	}
 }

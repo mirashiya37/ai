@@ -207,3 +207,67 @@ test('ContextsRepository / RemindersRepository / TimersRepository: 基本クエ�
 		db.close();
 	}
 });
+
+test('TrendRepository.recordBatch: メモリ内事前集約で複数投稿・表記ゆれ・特殊キーを3期間へ正確に加算する', () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { trend } = createRepositories(db);
+		trend.increment('daily', 'YouTube', 2);
+
+		const notes = [
+			new Map([
+				['youtube', ['YouTube', 'youtube']],
+				['__proto__', ['__proto__']],
+			]),
+			new Map([
+				['youtube', ['YouTube']],
+				['constructor', ['constructor']],
+				['empty', []],
+			]),
+			new Map([
+				['youtube', ['youtube']],
+				['__proto__', ['__proto__']],
+			]),
+		];
+
+		trend.recordBatch(['daily', 'weekly', 'monthly'], notes);
+
+		const daily = trend.listByPeriod('daily');
+		const ytDaily = daily.find((b) => b.normalizedKey === 'youtube');
+		assert.equal(ytDaily.count, 5); // 既存 2 + 3投稿
+		assert.equal(ytDaily.surfaceCounts.YouTube, 4); // 既存 2 + 2投稿
+		assert.equal(ytDaily.surfaceCounts.youtube, 2);
+		assert.equal(daily.find((b) => b.normalizedKey === '__proto__').count, 2);
+		assert.equal(daily.find((b) => b.normalizedKey === 'constructor').count, 1);
+		assert.equal(daily.find((b) => b.normalizedKey === 'empty'), undefined);
+
+		const weekly = trend.listByPeriod('weekly');
+		assert.equal(weekly.find((b) => b.normalizedKey === 'youtube').count, 3);
+		const monthly = trend.listByPeriod('monthly');
+		assert.equal(monthly.find((b) => b.normalizedKey === 'youtube').count, 3);
+	} finally {
+		db.close();
+	}
+});
+
+test('AiDatabase.prepare: 同一 SQL は同じ StatementSync をキャッシュして返す', () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const sql1 = 'SELECT value_json FROM kv_state WHERE namespace = ? AND key = ?';
+		const sql2 = 'SELECT COUNT(*) AS cnt FROM kv_state';
+		const s1a = db.prepare(sql1);
+		const s1b = db.prepare(sql1);
+		const s2 = db.prepare(sql2);
+		assert.equal(s1a, s1b);
+		assert.notEqual(s1a, s2);
+
+		const { kv } = createRepositories(db);
+		kv.set('ns', 'a', { n: 1 }, 100);
+		kv.set('ns', 'b', { n: 2 }, 100);
+		assert.deepEqual(kv.get('ns', 'a'), { n: 1 });
+		assert.deepEqual(kv.get('ns', 'b'), { n: 2 });
+		assert.equal(s2.get().cnt, 2);
+	} finally {
+		db.close();
+	}
+});

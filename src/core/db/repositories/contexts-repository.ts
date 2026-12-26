@@ -46,8 +46,7 @@ export class ContextsRepository {
 	}
 
 	upsert(record: ContextRecord): void {
-		this.db.raw
-			.prepare(
+		this.db.prepare(
 				`INSERT INTO contexts (id, is_chat, note_id, user_id, module, key, data_json, expires_at, created_at)
 				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 				 ON CONFLICT(id) DO UPDATE SET
@@ -74,42 +73,38 @@ export class ContextsRepository {
 	}
 
 	findByChatUser(userId: string): ContextRecord | undefined {
-		const row = this.db.raw
-			.prepare('SELECT * FROM contexts WHERE is_chat = 1 AND user_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1')
+		const row = this.db.prepare('SELECT * FROM contexts WHERE is_chat = 1 AND user_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1')
 			.get(userId) as ContextRow | undefined;
 		return row ? rowToRecord(row) : undefined;
 	}
 
 	findByNoteId(noteId: string): ContextRecord | undefined {
-		const row = this.db.raw
-			.prepare('SELECT * FROM contexts WHERE is_chat = 0 AND note_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1')
+		const row = this.db.prepare('SELECT * FROM contexts WHERE is_chat = 0 AND note_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1')
 			.get(noteId) as ContextRow | undefined;
 		return row ? rowToRecord(row) : undefined;
 	}
 
 	listAll(): ContextRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM contexts ORDER BY created_at ASC, rowid ASC')
+		const rows = this.db.prepare('SELECT * FROM contexts ORDER BY created_at ASC, rowid ASC')
 			.all() as unknown as ContextRow[];
 		return rows.map(rowToRecord);
 	}
 
 	deleteById(id: string): boolean {
-		const res = this.db.raw.prepare('DELETE FROM contexts WHERE id = ?').run(id);
+		const res = this.db.prepare('DELETE FROM contexts WHERE id = ?').run(id);
 		return Number(res.changes) > 0;
 	}
 
 	deleteByModuleAndKey(module: string, key: string | null): number {
 		const res =
 			key === null
-				? this.db.raw.prepare('DELETE FROM contexts WHERE module = ? AND key IS NULL').run(module)
-				: this.db.raw.prepare('DELETE FROM contexts WHERE module = ? AND key = ?').run(module, key);
+				? this.db.prepare('DELETE FROM contexts WHERE module = ? AND key IS NULL').run(module)
+				: this.db.prepare('DELETE FROM contexts WHERE module = ? AND key = ?').run(module, key);
 		return Number(res.changes);
 	}
 
 	purgeExpired(nowMs: number): number {
-		const res = this.db.raw
-			.prepare('DELETE FROM contexts WHERE expires_at IS NOT NULL AND expires_at <= ?')
+		const res = this.db.prepare('DELETE FROM contexts WHERE expires_at IS NOT NULL AND expires_at <= ?')
 			.run(nowMs);
 		return Number(res.changes);
 	}

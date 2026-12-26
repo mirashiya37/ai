@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { applyMigrations } from './schema.js';
 
 export interface OpenDatabaseOptions {
@@ -13,12 +13,25 @@ export interface OpenDatabaseOptions {
 export class AiDatabase {
 	public readonly raw: DatabaseSync;
 	public readonly filePath: string;
+	private readonly stmtCache = new Map<string, StatementSync>();
 	private closed = false;
 	private txDepth = 0;
 
 	constructor(raw: DatabaseSync, filePath: string) {
 		this.raw = raw;
 		this.filePath = filePath;
+	}
+
+	/**
+	 * SQL 文字列をキーに Prepared Statement をキャッシュして返す。
+	 */
+	prepare(sql: string): StatementSync {
+		let stmt = this.stmtCache.get(sql);
+		if (!stmt) {
+			stmt = this.raw.prepare(sql);
+			this.stmtCache.set(sql, stmt);
+		}
+		return stmt;
 	}
 
 	/**
@@ -53,6 +66,7 @@ export class AiDatabase {
 	close(): void {
 		if (this.closed) return;
 		this.closed = true;
+		this.stmtCache.clear();
 		this.raw.close();
 	}
 }

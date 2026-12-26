@@ -40,8 +40,7 @@ export class GameSessionsRepository {
 	}
 
 	upsert(record: GameSessionRecord): void {
-		this.db.raw
-			.prepare(
+		this.db.prepare(
 				`INSERT INTO game_sessions (id, game_type, status, data_json, created_at, updated_at)
 				 VALUES (?, ?, ?, ?, ?, ?)
 				 ON CONFLICT(id) DO UPDATE SET
@@ -63,17 +62,15 @@ export class GameSessionsRepository {
 
 	listByType(gameType: GameType, status?: GameStatus): GameSessionRecord[] {
 		const rows = status
-			? (this.db.raw
-					.prepare('SELECT * FROM game_sessions WHERE game_type = ? AND status = ? ORDER BY created_at, id')
+			? (this.db.prepare('SELECT * FROM game_sessions WHERE game_type = ? AND status = ? ORDER BY created_at, id')
 					.all(gameType, status) as unknown as GameSessionRow[])
-			: (this.db.raw
-					.prepare('SELECT * FROM game_sessions WHERE game_type = ? ORDER BY created_at, id')
+			: (this.db.prepare('SELECT * FROM game_sessions WHERE game_type = ? ORDER BY created_at, id')
 					.all(gameType) as unknown as GameSessionRow[]);
 		return rows.map(rowToRecord);
 	}
 
 	delete(id: string): boolean {
-		const res = this.db.raw.prepare('DELETE FROM game_sessions WHERE id = ?').run(id);
+		const res = this.db.prepare('DELETE FROM game_sessions WHERE id = ?').run(id);
 		return Number(res.changes) > 0;
 	}
 }

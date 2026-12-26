@@ -43,8 +43,7 @@ export class TrendRepository {
 	}
 
 	upsertBucket(record: TrendBucketRecord): void {
-		this.db.raw
-			.prepare(
+		this.db.prepare(
 				`INSERT INTO trend_buckets (period, normalized_key, count, surface_counts_json)
 				 VALUES (?, ?, ?, ?)
 				 ON CONFLICT(period, normalized_key) DO UPDATE SET
@@ -61,8 +60,7 @@ export class TrendRepository {
 
 	increment(period: TrendPeriod, surface: string, delta: number = 1): void {
 		const key = normalizeKeyword(surface);
-		const existing = this.db.raw
-			.prepare('SELECT count, surface_counts_json FROM trend_buckets WHERE period = ? AND normalized_key = ?')
+		const existing = this.db.prepare('SELECT count, surface_counts_json FROM trend_buckets WHERE period = ? AND normalized_key = ?')
 			.get(period, key) as { count: number; surface_counts_json: string } | undefined;
 
 		if (!existing) {
@@ -84,6 +82,7 @@ export class TrendRepository {
 
 	/**
 	 * 1件以上の投稿から抽出した正規化キーごとの表記一覧を、指定期間バケットへ原子的に加算する。
+	 * 先にメモリ上で正規化キーごとに集約してから (period, key) 単位で 1 回だけ SELECT / UPSERT する。
 	 * 同一投稿内に同一正規化キーの表記ゆれが複数あっても、投稿数(count)は +1 のみ加算し、各表記の出現数を +1 する。
 	 */
 	recordBatch(
@@ -91,11 +90,30 @@ export class TrendRepository {
 		notesSurfaces: readonly ReadonlyMap<string, readonly string[]>[],
 	): void {
 		if (notesSurfaces.length === 0 || periods.length === 0) return;
+
+		const aggregated = new Map<string, { countDelta: number; surfaceDeltas: Record<string, number> }>();
+		for (const noteKeySurfaces of notesSurfaces) {
+			for (const [key, surfaces] of noteKeySurfaces.entries()) {
+				if (surfaces.length === 0) continue;
+				let entry = aggregated.get(key);
+				if (!entry) {
+					entry = { countDelta: 0, surfaceDeltas: Object.create(null) as Record<string, number> };
+					aggregated.set(key, entry);
+				}
+				entry.countDelta += 1;
+				for (const surface of surfaces) {
+					entry.surfaceDeltas[surface] = (entry.surfaceDeltas[surface] ?? 0) + 1;
+				}
+			}
+		}
+
+		if (aggregated.size === 0) return;
+
 		this.db.transaction(() => {
-			const selectStmt = this.db.raw.prepare(
+			const selectStmt = this.db.prepare(
 				'SELECT count, surface_counts_json FROM trend_buckets WHERE period = ? AND normalized_key = ?',
 			);
-			const upsertStmt = this.db.raw.prepare(
+			const upsertStmt = this.db.prepare(
 				`INSERT INTO trend_buckets (period, normalized_key, count, surface_counts_json)
 				 VALUES (?, ?, ?, ?)
 				 ON CONFLICT(period, normalized_key) DO UPDATE SET
@@ -103,29 +121,25 @@ export class TrendRepository {
 				   surface_counts_json = excluded.surface_counts_json`,
 			);
 
-			for (const noteKeySurfaces of notesSurfaces) {
-				for (const [key, surfaces] of noteKeySurfaces.entries()) {
-					if (surfaces.length === 0) continue;
-					for (const period of periods) {
-						const existing = selectStmt.get(period, key) as
-							| { count: number; surface_counts_json: string }
-							| undefined;
-						const counts = existing
-							? parseSurfaceCounts(existing.surface_counts_json)
-							: (Object.create(null) as Record<string, number>);
-						for (const surface of surfaces) {
-							counts[surface] = (counts[surface] ?? 0) + 1;
-						}
-						upsertStmt.run(period, key, (existing?.count ?? 0) + 1, JSON.stringify(counts));
+			for (const period of periods) {
+				for (const [key, delta] of aggregated.entries()) {
+					const existing = selectStmt.get(period, key) as
+						| { count: number; surface_counts_json: string }
+						| undefined;
+					const counts = existing
+						? parseSurfaceCounts(existing.surface_counts_json)
+						: (Object.create(null) as Record<string, number>);
+					for (const [surface, c] of Object.entries(delta.surfaceDeltas)) {
+						counts[surface] = (counts[surface] ?? 0) + c;
 					}
+					upsertStmt.run(period, key, (existing?.count ?? 0) + delta.countDelta, JSON.stringify(counts));
 				}
 			}
 		});
 	}
 
 	listByPeriod(period: TrendPeriod): TrendBucketRecord[] {
-		const rows = this.db.raw
-			.prepare('SELECT * FROM trend_buckets WHERE period = ? ORDER BY count DESC, normalized_key ASC')
+		const rows = this.db.prepare('SELECT * FROM trend_buckets WHERE period = ? ORDER BY count DESC, normalized_key ASC')
 			.all(period) as unknown as TrendBucketRow[];
 		return rows.map(rowToBucket);
 	}
@@ -139,7 +153,7 @@ export class TrendRepository {
 			for (const period of periods) {
 				const items = this.listByPeriod(period);
 				snapshot.set(period, items);
-				this.db.raw.prepare('DELETE FROM trend_buckets WHERE period = ?').run(period);
+				this.db.prepare('DELETE FROM trend_buckets WHERE period = ?').run(period);
 			}
 			return snapshot;
 		});
@@ -152,8 +166,7 @@ export class TrendRepository {
 		this.db.transaction(() => {
 			for (const [period, items] of snapshot.entries()) {
 				for (const item of items) {
-					const existing = this.db.raw
-						.prepare(
+					const existing = this.db.prepare(
 							'SELECT count, surface_counts_json FROM trend_buckets WHERE period = ? AND normalized_key = ?',
 						)
 						.get(period, item.normalizedKey) as
