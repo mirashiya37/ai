@@ -278,6 +278,12 @@ test('talk-ext 統合: 追加反応(ありがとう/何覚えた/体重decLove)�
 		const rerollReplyIdx = apiCalls.findIndex((c) => c.ep === 'notes/create' && c.body.replyId === 't4-reroll');
 		assert.ok(rerollReplyIdx >= 0);
 		const rerollNoteId = `p-${rerollReplyIdx + 1}`;
+		// 第三者が「はい」と返信しても第三者の呼び名は変わらず、本人の待ち受けは維持される
+		emitMention('t5-other', '@ai はい', rerollNoteId, 'u9', 'intruder');
+		await new Promise((r) => setTimeout(r, 25));
+		assert.equal(repos.friends.getByUserId('u9')?.name ?? null, null);
+		assert.equal(repos.contexts.listAll().filter((c) => c.module === 'talk').length, 1);
+
 		emitMention('t5', '@ai はい', rerollNoteId);
 		await new Promise((r) => setTimeout(r, 30));
 		assert.ok(repos.friends.getByUserId('u1')?.name);

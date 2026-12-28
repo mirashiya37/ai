@@ -47,6 +47,7 @@ interface AdanaContextData {
 	readonly name: string;
 	readonly seen: readonly string[];
 	readonly rerolls: number;
+	readonly userId?: string | undefined;
 	readonly at?: number | undefined;
 	readonly target?: string | undefined;
 }
@@ -131,6 +132,7 @@ export function createTalkExtension(
 				if (!targetId) return;
 				ctx.subscribeReply('talk', msg.userId, msg.isChat, targetId, {
 					...data,
+					userId: msg.userId,
 					at: ctx.clock.nowMs(),
 				});
 			})
@@ -466,6 +468,9 @@ export function createTalkExtension(
 	const talkContextHook: TalkContextHook = async (key, msg, rawData, ctx) => {
 		const data = rawData as AdanaContextData | undefined;
 		if (msg.text == null || data == null) return false;
+
+		const ownerId = data.userId ?? (typeof key === 'string' ? key : undefined);
+		if (ownerId && msg.userId !== ownerId) return false;
 
 		if (
 			msg.isChat &&

@@ -232,6 +232,20 @@ test('guessing-game: 開始 -> 非数字 -> 大きい/小さい/Again -> 正解�
 		await h.sendMention('g1', '@ai わからん', { replyId: getLastCtxNoteId() });
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'g1' && c.body.text.includes('数字')));
 
+		// 第三者の「やめる」や正解リプライは無視され、セッションは継続する
+		await h.sendMention('g-other-cancel', '@ai やめる', {
+			userId: 'u2',
+			user: { id: 'u2', name: 'Bob', username: 'bob', host: null },
+			replyId: getLastCtxNoteId(),
+		});
+		await h.sendMention('g-other-win', '@ai 42', {
+			userId: 'u2',
+			user: { id: 'u2', name: 'Bob', username: 'bob', host: null },
+			replyId: getLastCtxNoteId(),
+		});
+		assert.equal(wins.length, 0);
+		assert.equal(h.repos.gameSessions.listByType('guessing', 'active').length, 1);
+
 		// 50 (大きい) -> もう一度 50 (Again)
 		await h.sendMention('g2', '@ai 50', { replyId: getLastCtxNoteId() });
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'g2' && c.body.text === '50より小さいですね'));

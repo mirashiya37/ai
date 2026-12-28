@@ -75,16 +75,20 @@ export function createGuessingGameModule(
 
 				contextHook: async (key, rawMsg, rawData) => {
 					const msg = rawMsg as BuiltinMessage;
-					if (!msg.text) return;
+					if (!msg.text) return undefined;
 
 					const ctxData = rawData as GuessingContextData | undefined;
+					if (typeof key === 'string' && key !== msg.userId && !ctxData?.sessionId) {
+						return false;
+					}
 					const record = findActiveSession(msg.userId, ctxData?.sessionId);
 					if (!record) {
 						ctx.unsubscribeReply('guessing-game', key);
-						return;
+						return undefined;
 					}
 
 					const exist = record.data as GuessingSessionData;
+					if (exist.userId !== msg.userId) return false;
 					const now = ctx.clock.nowMs();
 
 					if (msg.text.includes('やめ')) {
@@ -98,7 +102,7 @@ export function createGuessingGameModule(
 							updatedAt: now,
 						});
 						ctx.unsubscribeReply('guessing-game', key);
-						return;
+						return undefined;
 					}
 
 					const guess = msg.extractedText.match(/[0-9]+/);
@@ -111,10 +115,10 @@ export function createGuessingGameModule(
 								sessionId: record.id,
 							} satisfies GuessingContextData);
 						}
-						return;
+						return undefined;
 					}
 
-					if (guess[0].length > 3) return;
+					if (guess[0].length > 3) return undefined;
 
 					const g = parseInt(guess[0], 10);
 					const firstTime = !exist.tries.includes(g);
@@ -168,6 +172,7 @@ export function createGuessingGameModule(
 							ctx.log('guessing-game', `onGameWin hook failed: ${String(err)}`);
 						}
 					}
+					return undefined;
 				},
 			};
 		},
