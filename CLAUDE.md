@@ -44,6 +44,7 @@
 - `@bindThis` デコレータや旧 `@/` パスエイリアスは使わない(DI と関数ベース設計＋NodeNext 相対パス `.js` import に統一。`npm run check:boundaries` で自動検証)。
 - 形態素解析(`sudachipy`)などの外部コマンドは、偽物を作って代用しない。ホスト環境に `sudachipy` が無い場合は実 Sudachi テストのみ skip される(`AI_REQUIRE_SUDACHI=true` で必須化でき、PR 等の `ci.yml` `docker-test` および本番デプロイ `deploy.yml` のビルド直後テストでは本番イメージに対して自動検証する)。リリース前にはコンテナ内で全件(0 skip / 0 fail)通過を確認する。
 - 単体テストのあとは、試験した内容を抜粋して、**実際の Misskey と藍を Docker のコンテナで動かして**確かめる(本番と同じ Dockerfile のイメージ、本番と同じ版・設定の Misskey)。
+  **結合試験の実行前には、Misskey に新しい最新バージョンが出ていないか確認する。**
   コンテナを使わないほうがよい場合は、理由を示して承認を得る。
 
 ## 改修の方針(v2 レイヤー境界・基盤規約)

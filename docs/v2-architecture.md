@@ -180,3 +180,12 @@ src/
    - 引き継ぎコード: `vocabulary.ts` の `genItem()` 不変。
 2. **MFM サニタイズ**: 利用者由来文字列を投稿に含める箇所は必ず `MfmService`（`neutralizeMfm` 相当）を通し、現行テスト全ケースと一致させる。
 3. **実行環境**: 一般ユーザー `node`、書き込みは `data/` のみ、実環境値の非公開（public リポジトリ）、JST 時刻は `JstClock` 経由で `TZ` 非依存にテスト可能とする。
+
+---
+
+## 8. 運用・可観測性（ヘルスログ・障害耐性）
+
+- **定期ヘルスログ（`AiRuntime.logHealth()`）**: 既定 **1時間おき**（`AiRuntimeOptions.healthLogIntervalMs`、`0` 以下で無効化）に標準出力へ `[health]` の1行ログを出力する（`SIGTERM` 停止時に `clearInterval`）。
+  - 出力項目: `rss` / `heap`（MB）、`db` / `wal`（`ai.db`・`ai.db-wal` の KB）、`ws`（状態・再接続回数 `reconn`・送信待ちバッファ長 `buf`・破棄数 `drop`）、`morph`（動作モード・常駐生死・`interactive+background` キュー長・再起動回数 `restarts`・異常終了回数 `exits`）、`friendsCache`（メモリキャッシュ件数）、`contexts` / `timers`（SQLite 残件数）。
+- **Sudachi 常駐プロセス異常終了計測（`SudachiMorphService`）**: タイムアウト以外の `error` / `close` による異常終了時もログを出力し、`getStats()` で再起動回数・異常終了回数を取得できる。
+- **WebSocket 送信バッファ上限（`MisskeyStream`）**: 切断中のチャンネル送信メッセージバッファに上限（`maxSendBufferSize`、既定 **100 件**）を設け、超過時は古いメッセージから破棄して `droppedSendCount` に記録する（再接続時のチャンネル購読 `connect` はプールから再送されるため失われない）。
