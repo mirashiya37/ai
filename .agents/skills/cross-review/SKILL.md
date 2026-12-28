@@ -52,7 +52,7 @@ git diff --cached
   - `src/builtin/runtime/`: `helpers.ts`（`choosePool`, `isMaster`, `incLoveOncePerDay`, `notifyMaster`, `replyWithMention`, `byLove`, `includes`, `or`）、`safe-download.ts`, `friend.ts`, `message.ts`
   - `src/extensions/`: `vocabulary-ext/`（`token-filter.ts`, `pick-candidate.ts`, `gen-item-with-keyword.ts`, `learn-trend-keywords.ts`）、`trend/`, `llm-ext/`, `know/`, `master-nickname/`, `talk-ext/`, `reminder-ext/`, `game-ext/`, `poll-ext/`, `misc-ext/`
 - `@bindThis` デコレータや旧 `@/` パスエイリアスを使っていないか（DI と関数ベース設計＋NodeNext 相対パス `.js` import に統一）。
-- 永続化データの変更がある場合、SQLite Repository 経由で扱い、DB スキーマ変更時は `src/core/db/migrator.ts`（`npm run migrate -- import|export`）との整合が取れているか。`data/` 以外のパスにファイル書き込みを足していないか。
+- 永続化データの変更がある場合、SQLite Repository 経由で扱い、DB スキーマ変更時は `src/core/db/migrator.ts`（`npm run migrate -- import`）との整合が取れているか。`data/` 以外のパスにファイル書き込みを足していないか。
 - 時刻・日付境界は `TZ=Asia/Tokyo` 前提かつ `JstClock` / `src/schedule.ts` を通じて日本時間（JST）基準で扱われているか（UTC 逆算のマジックナンバーにしていないか）。
 - CPU 負荷の高い処理は `worker_threads` 等でイベントループ阻害を防ぎ、`SIGTERM` グレースフル停止（ドレイン・WS 切断・SQLite クローズ）を壊していないか。
 - セリフを追加・変更した場合、標準由来は `src/builtin/serifs.ts`、独自機能・拡張由来は `src/extensions/serifs-ext.ts` に適切に分離されているか。

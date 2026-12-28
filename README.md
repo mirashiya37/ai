@@ -30,7 +30,7 @@ Misskey用の日本語Botです（`syuilo/ai` を原点とした自サーバ向�
 ## 記憶とデータ移行
 藍 v2 は記憶の永続化に Node.js 標準の SQLite (`node:sqlite`、WAL モード) を使用し、`data/ai.db` に保存します。
 - v1 の `data/memory.json`（および `data/trend.json`）が存在する環境で初回起動すると、既存 JSON を `*.bak-v1-*` にバックアップしたうえで自動的に `data/ai.db` へ移行します。
-- 手動移行・ロールバック書き戻しには `npm run migrate -- import|export`（`node ./built/migrate.js`）を使用します。
+- 手動移行には `npm run migrate -- import`（`node ./built/migrate.js`）を使用します。
 
 ## ライセンス
 MIT
