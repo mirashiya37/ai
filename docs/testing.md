@@ -9,7 +9,7 @@ TypeScript を `strict: true` でビルドした `built/` を読み込んで検�
 2. **機能試験**: 変更した機能ごとに、実際の Misskey や本番同一の `Dockerfile` でビルドした Docker コンテナで動作を確かめる。
    そうしないほうがよい場合は、理由を示して承認を得てから行う。
 3. **偽物を作らない。** 形態素解析(`sudachipy`)のような外部コマンドは偽物で代用せず、本物を使う。
-   ホスト環境に `sudachipy` が無い場合、実 Sudachi テストのみ skip される。`AI_REQUIRE_SUDACHI=true` を指定すると skip を許さず必須検証になるため、CI(`.github/workflows/ci.yml` の `docker-test` ジョブ)およびリリース前確認では本番 `Dockerfile` コンテナ内で `AI_REQUIRE_SUDACHI=true` 付きで全件(0 skip / 0 fail)通過を検証する。
+   ホスト環境に `sudachipy` が無い場合、実 Sudachi テストのみ skip される。`AI_REQUIRE_SUDACHI=true` を指定すると skip を許さず必須検証になるため、PR 等では `.github/workflows/ci.yml` の `docker-test` ジョブ、本番デプロイでは `.github/workflows/deploy.yml` の `build` ジョブ内(GHCR push 前)で、ビルドした本番イメージそのものに対して全件(0 skip / 0 fail)通過を自動検証する。
 4. 機能試験で分かったことは、単体テストへ追加して回帰を防ぐ。
 
 ## 実行
@@ -22,7 +22,7 @@ npm run build && npm run check:boundaries && npm test
 - `npm run check:boundaries`: `scripts/check-v2-boundaries.mjs` でレイヤー境界（`core` / `builtin` / `extensions`）と `@bindThis` 禁止を検証する。
 - `npm test`: `node --test 'test/v2/*.test.mjs'` を実行する（CI でも同一コマンドを実行）。
 - `config.json` や `.env` が無い環境でも全テストが独立して実行できる（DB は `:memory:`、設定・時刻・通信は DI で差し替え）。
-- `test/` は `.dockerignore` で除外しているため、本番イメージには含まれない。CI の `docker-test` ジョブ(および手動実行)では、`test/v2` と `.env.example` を読み取り専用マウントし、`AI_REQUIRE_SUDACHI=true` を付けて `node --test 'test/v2/*.test.mjs'` を実行する。
+- `test/` は `.dockerignore` で除外しているため、本番イメージには含まれない。CI / デプロイ(および手動実行)では、`test/v2` と `.env.example` を読み取り専用マウントし、`AI_REQUIRE_SUDACHI=true` を付けて `node --test 'test/v2/*.test.mjs'` を実行する。
 
 ## テスト一覧（`test/v2/`）
 

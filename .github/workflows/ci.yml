@@ -5,6 +5,12 @@ on:
     branches: [v2]
   pull_request:
   workflow_call:
+    inputs:
+      run_docker_test:
+        description: docker-test ジョブを実行するか（呼び出し元で自前ビルドのイメージをテストする場合は false）
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -40,6 +46,7 @@ jobs:
 
   docker-test:
     needs: build
+    if: ${{ toJSON(inputs.run_docker_test) != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -55,6 +62,7 @@ jobs:
           load: true
           tags: ai-ci-test:local
           cache-from: type=gha
+          cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'type=gha,mode=max' || '' }}
 
       - name: Run full tests with real Sudachi in production image
         run: |

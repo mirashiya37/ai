@@ -42,7 +42,7 @@
 - 単体・結合テストは `test/v2/`(Node 標準 `node:test`)。`npm run build && npm run check:boundaries && npm test` で実行する。詳しくは [docs/testing.md](docs/testing.md)。
 - 機能を追加・変更したら、テストも足すか直す。時計は `FakeJstClock`、DB は `:memory:`、通信や乱数は DI で差し替えて決定的に検証する。
 - `@bindThis` デコレータや旧 `@/` パスエイリアスは使わない(DI と関数ベース設計＋NodeNext 相対パス `.js` import に統一。`npm run check:boundaries` で自動検証)。
-- 形態素解析(`sudachipy`)などの外部コマンドは、偽物を作って代用しない。ホスト環境に `sudachipy` が無い場合は実 Sudachi テストのみ skip されるため、リリース前には本番 `Dockerfile` のコンテナ内で全件(0 skip / 0 fail)通過を確認する。
+- 形態素解析(`sudachipy`)などの外部コマンドは、偽物を作って代用しない。ホスト環境に `sudachipy` が無い場合は実 Sudachi テストのみ skip される(`AI_REQUIRE_SUDACHI=true` で必須化でき、PR 等の `ci.yml` `docker-test` および本番デプロイ `deploy.yml` のビルド直後テストでは本番イメージに対して自動検証する)。リリース前にはコンテナ内で全件(0 skip / 0 fail)通過を確認する。
 - 単体テストのあとは、試験した内容を抜粋して、**実際の Misskey と藍を Docker のコンテナで動かして**確かめる(本番と同じ Dockerfile のイメージ、本番と同じ版・設定の Misskey)。
   コンテナを使わないほうがよい場合は、理由を示して承認を得る。
 
