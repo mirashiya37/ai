@@ -1,4 +1,4 @@
-import { MisskeyApiError, type Note } from '../../core/index.js';
+import { MisskeyApiError, type Note, type Visibility } from '../../core/index.js';
 import type { ReminderPolicy } from '../../builtin/runtime/index.js';
 import { extSerifs } from '../serifs-ext.js';
 import { checkWhen, parseWhen } from './parse-when.js';
@@ -74,7 +74,7 @@ export function createReminderExtension(options: ReminderExtensionOptions = {}):
 				notifyAt: notifyAtMs,
 				times: 0,
 				createdAt: ctx.clock.nowMs(),
-				extra: { scheduled: true },
+				extra: msg.isChat ? { scheduled: true } : { scheduled: true, visibility: msg.visibility },
 			});
 
 			ctx.subscribeReply('reminder', remindId, msg.isChat, msg.isChat ? msg.userId : msg.id, { id: remindId });
@@ -138,14 +138,60 @@ export function createReminderExtension(options: ReminderExtensionOptions = {}):
 					return true;
 				}
 			} else {
+				let visibility = remind.extra?.visibility as Visibility | undefined;
+				if (visibility === undefined) {
+					try {
+						const orig = await ctx.client.api<Note>('notes/show', {
+							noteId: remind.noteId ?? remind.id,
+						});
+						if (orig?.visibility) {
+							visibility = orig.visibility;
+							remind.extra = { ...remind.extra, visibility };
+							ctx.repos.reminders.upsert(remind);
+						}
+					} catch (err) {
+						if (err instanceof MisskeyApiError && (err.status === 400 || err.status === 404)) {
+							ctx.unsubscribeReply('reminder', remind.id);
+							ctx.repos.reminders.delete(remind.id);
+							return true;
+						}
+						ctx.log('reminder', `Failed to fetch original note ${remind.noteId ?? remind.id} for visibility: ${String(err)}`);
+						// 公開範囲不明のまま公開投稿しないよう一時エラー処理へ回す
+						if (isScheduled) {
+							handleScheduledTransientFailure();
+						} else {
+							ctx.scheduleTimer('reminder', EXT_REMINDER_INTERVAL_MS, { id: remind.id });
+						}
+						return true;
+					}
+				}
+
 				const renoteId = remind.thing == null && remind.quoteId ? remind.quoteId : remind.id;
+				const postWithVisibility = (text: string): Promise<Note> => {
+					if (visibility === 'specified') {
+						return ctx.post({
+							replyId: remind.noteId ?? remind.id,
+							text,
+							visibility: 'specified',
+							visibleUserIds: [remind.userId],
+						});
+					}
+					if (visibility === 'home') {
+						return ctx.post({
+							renoteId,
+							text,
+							visibility: 'home',
+						});
+					}
+					return ctx.post({
+						renoteId,
+						text,
+					});
+				};
 				try {
 					// 61回目(2ヶ月超)以降は 10% の確率で忘れて終了
 					if (!isScheduled && remind.times > 60 && Math.floor(rng() * 10) === 1) {
-						await ctx.post({
-							renoteId,
-							text: `${formatAcct(friend.user)} ${extSerifs.reminder.forget}`,
-						});
+						await postWithVisibility(`${formatAcct(friend.user)} ${extSerifs.reminder.forget}`);
 						ctx.unsubscribeReply('reminder', remind.id);
 						ctx.repos.reminders.delete(remind.id);
 						return true;
@@ -159,10 +205,7 @@ export function createReminderExtension(options: ReminderExtensionOptions = {}):
 								? extSerifs.reminder.week
 								: extSerifs.reminder.notify;
 
-					replyNote = await ctx.post({
-						renoteId,
-						text: `${formatAcct(friend.user)} ${notifyFn(friend.name)}`,
-					});
+					replyNote = await postWithVisibility(`${formatAcct(friend.user)} ${notifyFn(friend.name)}`);
 				} catch (err) {
 					if (err instanceof MisskeyApiError && err.status === 400) {
 						ctx.unsubscribeReply('reminder', remind.id);

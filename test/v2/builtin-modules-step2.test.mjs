@@ -48,7 +48,9 @@ function createHarness(options = {}) {
 				);
 			}
 			if (endpoint === 'notes/show' && options.onNotesShow) {
-				return new Response(JSON.stringify(options.onNotesShow(body)), { status: 200 });
+				const res = options.onNotesShow(body);
+				if (res instanceof Response) return res;
+				return new Response(JSON.stringify(res), { status: 200 });
 			}
 			return new Response(JSON.stringify({}), { status: 200 });
 		},
@@ -293,7 +295,11 @@ test('birthday & valentine: 条件判定と旧日付キー互換(重複防止)',
 
 test('timer & reminder: タイマー通知(unixtime修正) + リマインダー登録/一覧/催促/完了', async () => {
 	const now = Date.parse('2026-12-22T12:00:00+09:00');
-	const h = createHarness({ nowMs: now });
+	const showResponses = new Map();
+	const h = createHarness({
+		nowMs: now,
+		onNotesShow: (body) => showResponses.get(body.noteId) ?? {},
+	});
 	try {
 		h.runtime.registerModules([createTimerModule(), createReminderModule()]);
 		h.runtime.start({
@@ -349,6 +355,101 @@ test('timer & reminder: タイマー通知(unixtime修正) + リマインダー�
 		// 本人が「やった」で削除
 		await h.sendMention('rm-done', '@ai やった', { replyId: 'rm1' });
 		assert.equal(h.repos.reminders.getById('rm1'), undefined);
+
+		// reminder: DM(specified) 登録分は renoteId なしで replyId + specified + visibleUserIds で通知される
+		await h.sendMention('rm-dm', '@ai remind 秘密の約束', { visibility: 'specified' });
+		h.clock.advanceMs(12 * 60 * 60 * 1000 + 100);
+		await h.scheduler.tickTimers();
+		const dmNotify = h.apiCalls.find((c) => c.endpoint === 'notes/create' && c.body.replyId === 'rm-dm');
+		assert.ok(dmNotify);
+		assert.equal(dmNotify.body.renoteId, undefined);
+		assert.equal(dmNotify.body.visibility, 'specified');
+		assert.deepEqual(dmNotify.body.visibleUserIds, ['u1']);
+
+		// timer: DM(specified) / フォロワー限定(followers) 登録分は specified + visibleUserIds で通知される
+		await h.sendMention('tm-dm', '@ai 1分タイマー', { visibility: 'specified' });
+		await h.sendMention('tm-fol', '@ai 1分タイマー', { visibility: 'followers' });
+		h.clock.advanceMs(60 * 1000 + 100);
+		await h.scheduler.tickTimers();
+		const tmDmNotify = h.apiCalls.filter((c) => c.endpoint === 'notes/create' && c.body.replyId === 'tm-dm');
+		const tmFolNotify = h.apiCalls.filter((c) => c.endpoint === 'notes/create' && c.body.replyId === 'tm-fol');
+		assert.ok(tmDmNotify.some((c) => c.body.visibility === 'specified' && c.body.visibleUserIds?.[0] === 'u1'));
+		assert.ok(tmFolNotify.some((c) => c.body.visibility === 'specified' && c.body.visibleUserIds?.[0] === 'u1'));
+
+		// reminder: home 登録分は visibility: 'home' を維持する
+		await h.sendMention('rm-home', '@ai remind ホーム用タスク', { visibility: 'home' });
+		h.clock.advanceMs(12 * 60 * 60 * 1000 + 100);
+		await h.scheduler.tickTimers();
+		const homeNotify = h.apiCalls.find((c) => c.endpoint === 'notes/create' && c.body.renoteId === 'rm-home');
+		assert.ok(homeNotify);
+		assert.equal(homeNotify.body.visibility, 'home');
+
+		// reminder: visibility 未保存レガシーの notes/show 500 -> 投稿せず削除せず再スケジュール
+		showResponses.set('rm-leg-500', new Response('error', { status: 500 }));
+		h.repos.reminders.upsert({
+			id: 'rm-leg-500',
+			userId: 'u1',
+			noteId: 'rm-leg-500',
+			isChat: false,
+			thing: 'レガシー500',
+			quoteId: null,
+			notifyAt: h.clock.nowMs(),
+			times: 0,
+			createdAt: h.clock.nowMs(),
+			extra: {},
+		});
+		h.repos.timers.upsert({
+			id: 'tm-rm-leg-500',
+			module: 'reminder',
+			fireAt: h.clock.nowMs() - 10,
+			payload: { id: 'rm-leg-500' },
+			createdAt: h.clock.nowMs(),
+		});
+		await h.scheduler.tickTimers();
+		assert.equal(h.repos.reminders.getById('rm-leg-500')?.times, 1);
+		assert.equal(
+			h.apiCalls.some((c) => c.endpoint === 'notes/create' && (c.body.renoteId === 'rm-leg-500' || c.body.replyId === 'rm-leg-500')),
+			false,
+		);
+
+		// reminder: visibility 未保存レガシーの notes/show 404 -> 自動削除
+		showResponses.set('rm-leg-404', new Response('not found', { status: 404 }));
+		h.repos.reminders.upsert({
+			id: 'rm-leg-404',
+			userId: 'u1',
+			noteId: 'rm-leg-404',
+			isChat: false,
+			thing: 'レガシー404',
+			quoteId: null,
+			notifyAt: h.clock.nowMs(),
+			times: 0,
+			createdAt: h.clock.nowMs(),
+			extra: {},
+		});
+		h.repos.timers.upsert({
+			id: 'tm-rm-leg-404',
+			module: 'reminder',
+			fireAt: h.clock.nowMs() - 10,
+			payload: { id: 'rm-leg-404' },
+			createdAt: h.clock.nowMs(),
+		});
+		await h.scheduler.tickTimers();
+		assert.equal(h.repos.reminders.getById('rm-leg-404'), undefined);
+
+		// timer: visibility 未保存レガシーの notes/show 500 -> specified + visibleUserIds へ倒す
+		showResponses.set('tm-leg-500', new Response('error', { status: 500 }));
+		h.repos.timers.upsert({
+			id: 'tm-leg-500-timer',
+			module: 'timer',
+			fireAt: h.clock.nowMs() - 10,
+			payload: { isChat: false, msgId: 'tm-leg-500', userId: 'u1', time: '1分' },
+			createdAt: h.clock.nowMs(),
+		});
+		await h.scheduler.tickTimers();
+		const tmLeg500 = h.apiCalls.find((c) => c.endpoint === 'notes/create' && c.body.replyId === 'tm-leg-500');
+		assert.ok(tmLeg500);
+		assert.equal(tmLeg500.body.visibility, 'specified');
+		assert.deepEqual(tmLeg500.body.visibleUserIds, ['u1']);
 	} finally {
 		await h.runtime.stop();
 	}

@@ -1,4 +1,10 @@
-import { MisskeyApiError, type AiModule, type InstalledHooks, type Note } from '../../../core/index.js';
+import {
+	MisskeyApiError,
+	type AiModule,
+	type InstalledHooks,
+	type Note,
+	type Visibility,
+} from '../../../core/index.js';
 import { getSerif } from '../../serifs.js';
 import type { BuiltinMessage, BuiltinModuleContext } from '../../runtime/index.js';
 
@@ -69,7 +75,7 @@ export function createReminderModule(): AiModule<BuiltinModuleContext> {
 						notifyAt: ctx.clock.nowMs() + notifyIntervalMs,
 						times: 0,
 						createdAt: ctx.clock.nowMs(),
-						extra: {},
+						extra: msg.isChat ? {} : { visibility: msg.visibility },
 					});
 
 					// メンションを subscribe
@@ -164,12 +170,52 @@ export function createReminderModule(): AiModule<BuiltinModuleContext> {
 							return;
 						}
 					} else {
+						let visibility = remind.extra?.visibility as Visibility | undefined;
+						if (visibility === undefined) {
+							try {
+								const orig = await ctx.client.api<Note>('notes/show', {
+									noteId: remind.noteId ?? remind.id,
+								});
+								if (orig?.visibility) {
+									visibility = orig.visibility;
+									remind.extra = { ...remind.extra, visibility };
+									ctx.repos.reminders.upsert(remind);
+								}
+							} catch (err) {
+								if (err instanceof MisskeyApiError && (err.status === 400 || err.status === 404)) {
+									ctx.unsubscribeReply('reminder', remind.id);
+									ctx.repos.reminders.delete(remind.id);
+									return;
+								}
+								ctx.log('reminder', `Failed to fetch original note ${remind.noteId ?? remind.id} for visibility: ${String(err)}`);
+								// 公開範囲不明のまま公開投稿しないよう次回催促へ回す
+								ctx.scheduleTimer('reminder', notifyIntervalMs, { id: remind.id });
+								return;
+							}
+						}
+
 						const targetId = remind.thing == null && remind.quoteId ? remind.quoteId : remind.id;
+						const text = `${formatAcct(friend.user)} ${ctx.serifs.reminder.notify(friend.name)}`;
 						try {
-							replyNote = await ctx.post({
-								renoteId: targetId,
-								text: `${formatAcct(friend.user)} ${ctx.serifs.reminder.notify(friend.name)}`,
-							});
+							if (visibility === 'specified') {
+								replyNote = await ctx.post({
+									replyId: remind.noteId ?? remind.id,
+									text,
+									visibility: 'specified',
+									visibleUserIds: [remind.userId],
+								});
+							} else if (visibility === 'home') {
+								replyNote = await ctx.post({
+									renoteId: targetId,
+									text,
+									visibility: 'home',
+								});
+							} else {
+								replyNote = await ctx.post({
+									renoteId: targetId,
+									text,
+								});
+							}
 						} catch (err) {
 							if (err instanceof MisskeyApiError && err.status === 400) {
 								ctx.unsubscribeReply('reminder', remind.id);

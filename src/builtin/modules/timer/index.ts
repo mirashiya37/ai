@@ -1,4 +1,10 @@
-import type { AiModule, InstalledHooks } from '../../../core/index.js';
+import {
+	resolveReplyVisibility,
+	type AiModule,
+	type InstalledHooks,
+	type Note,
+	type Visibility,
+} from '../../../core/index.js';
 import type { BuiltinMessage, BuiltinModuleContext } from '../../runtime/index.js';
 
 interface TimerPayload {
@@ -6,6 +12,8 @@ interface TimerPayload {
 	readonly msgId: string;
 	readonly userId: string;
 	readonly time: string;
+	readonly visibility?: Visibility | undefined;
+	readonly visibleUserIds?: readonly string[] | undefined;
 }
 
 export function createTimerModule(): AiModule<BuiltinModuleContext> {
@@ -43,11 +51,16 @@ export function createTimerModule(): AiModule<BuiltinModuleContext> {
 
 					const str = `${hours && hoursQuery ? hoursQuery[0] : ''}${minutes && minutesQuery ? minutesQuery[0] : ''}${seconds && secondsQuery ? secondsQuery[0] : ''}`;
 
+					const resolvedVis = msg.isChat
+						? undefined
+						: resolveReplyVisibility(msg.visibility, msg.userId);
 					ctx.scheduleTimer('timer', time, {
 						isChat: msg.isChat,
 						msgId: msg.id,
 						userId: msg.friend.userId,
 						time: str,
+						...(resolvedVis ? { visibility: resolvedVis.visibility } : {}),
+						...(resolvedVis?.visibleUserIds ? { visibleUserIds: resolvedVis.visibleUserIds } : {}),
 					} satisfies TimerPayload);
 
 					return true;
@@ -63,10 +76,37 @@ export function createTimerModule(): AiModule<BuiltinModuleContext> {
 					if (data.isChat) {
 						await ctx.sendChat(friend.userId, { text });
 					} else {
-						await ctx.post({
-							replyId: data.msgId,
-							text,
-						});
+						let visibility = data.visibility;
+						let visibleUserIds = data.visibleUserIds;
+						if (visibility === undefined) {
+							try {
+								const orig = await ctx.client.api<Note>('notes/show', { noteId: data.msgId });
+								if (orig?.visibility) {
+									const resolved = resolveReplyVisibility(orig.visibility, data.userId);
+									visibility = resolved.visibility;
+									visibleUserIds = resolved.visibleUserIds;
+								}
+							} catch (err) {
+								ctx.log('timer', `Failed to fetch original note ${data.msgId} for visibility: ${String(err)}`);
+								// 公開範囲が不明な場合は公開漏洩を避けて指定返信(本人宛)へ倒す
+								visibility = 'specified';
+								visibleUserIds = [data.userId];
+							}
+						}
+						if (visibility === undefined) {
+							visibility = 'specified';
+							visibleUserIds = [data.userId];
+						}
+						try {
+							await ctx.post({
+								replyId: data.msgId,
+								text,
+								...(visibility ? { visibility } : {}),
+								...(visibleUserIds ? { visibleUserIds } : {}),
+							});
+						} catch (err) {
+							ctx.log('timer', `Failed to post timer notification ${data.msgId}: ${String(err)}`);
+						}
 					}
 				},
 			};

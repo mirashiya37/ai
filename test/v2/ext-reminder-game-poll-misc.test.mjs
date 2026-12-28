@@ -160,9 +160,19 @@ test('reminder-ext: 日時指定1回通知・24h4段階催促・61回目忘却�
 	const apiCalls = [];
 	let fail400 = false;
 	let fail500 = false;
+	const noteVisibilityMap = new Map();
+	const noteShowErrorMap = new Map();
 	const client = {
 		async api(ep, body = {}) {
 			apiCalls.push({ ep, body });
+			if (ep === 'notes/show') {
+				if (noteShowErrorMap.has(body.noteId)) {
+					throw new MisskeyApiError(noteShowErrorMap.get(body.noteId), ep, 'show error');
+				}
+				if (noteVisibilityMap.has(body.noteId)) {
+					return { id: body.noteId, visibility: noteVisibilityMap.get(body.noteId) };
+				}
+			}
 			if (ep === 'notes/create') {
 				if (fail400) throw new MisskeyApiError(400, ep, 'deleted');
 				if (fail500) throw new MisskeyApiError(500, ep, 'server error');
@@ -263,6 +273,97 @@ test('reminder-ext: 日時指定1回通知・24h4段階催促・61回目忘却�
 		await scheduler.tickTimers();
 		assert.ok(apiCalls.some((c) => c.ep === 'notes/create' && c.body.text.includes('時間ですよ！')));
 		assert.equal(repos.reminders.getById('r-sched'), undefined);
+
+		// 1b. 日時指定 DM(specified) -> renoteId なしの replyId + specified + visibleUserIds で通知
+		ws.emit(
+			'message',
+			JSON.stringify({
+				type: 'channel',
+				body: {
+					id: mainConn.body.id,
+					type: 'mention',
+					body: {
+						id: 'r-sched-dm',
+						createdAt: '',
+						userId: 'u1',
+						user: { id: 'u1', name: 'A', username: 'a', host: null },
+						text: '@ai remind 10分後 内緒の用事',
+						cw: null,
+						visibility: 'specified',
+						replyId: null,
+						renoteId: null,
+					},
+				},
+			}),
+		);
+		await new Promise((r) => setTimeout(r, 25));
+		clock.advanceMs(11 * 60 * 1000);
+		await scheduler.tickTimers();
+		const schedDmNotify = apiCalls.find((c) => c.ep === 'notes/create' && c.body.replyId === 'r-sched-dm' && c.body.text.includes('時間ですよ！'));
+		assert.ok(schedDmNotify);
+		assert.equal(schedDmNotify.body.renoteId, undefined);
+		assert.equal(schedDmNotify.body.visibility, 'specified');
+		assert.deepEqual(schedDmNotify.body.visibleUserIds, ['u1']);
+
+		// 1c. extra.visibility 未保存のレガシーレコードでも notes/show で補完して specified 返信
+		noteVisibilityMap.set('r-legacy-dm', 'specified');
+		repos.reminders.upsert({
+			id: 'r-legacy-dm',
+			userId: 'u1',
+			noteId: 'r-legacy-dm',
+			isChat: false,
+			thing: 'レガシーDM',
+			quoteId: null,
+			notifyAt: clock.nowMs(),
+			times: 0,
+			createdAt: 1000,
+			extra: { scheduled: true },
+		});
+		await reminderPolicy.onRemindTick('r-legacy-dm', capturedCtx);
+		const legacyDmNotify = apiCalls.find((c) => c.ep === 'notes/create' && c.body.replyId === 'r-legacy-dm');
+		assert.ok(legacyDmNotify);
+		assert.equal(legacyDmNotify.body.renoteId, undefined);
+		assert.equal(legacyDmNotify.body.visibility, 'specified');
+		assert.deepEqual(legacyDmNotify.body.visibleUserIds, ['u1']);
+
+		// 1d. extra.visibility 未保存のレガシーレコードで notes/show が 500 -> 投稿せず削除せずリトライ
+		noteShowErrorMap.set('r-legacy-500', 500);
+		repos.reminders.upsert({
+			id: 'r-legacy-500',
+			userId: 'u1',
+			noteId: 'r-legacy-500',
+			isChat: false,
+			thing: 'レガシー500',
+			quoteId: null,
+			notifyAt: clock.nowMs(),
+			times: 0,
+			createdAt: 1000,
+			extra: { scheduled: true },
+		});
+		await reminderPolicy.onRemindTick('r-legacy-500', capturedCtx);
+		assert.ok(repos.reminders.getById('r-legacy-500'));
+		assert.equal(repos.reminders.getById('r-legacy-500').extra.retryCount, 1);
+		assert.equal(
+			apiCalls.some((c) => c.ep === 'notes/create' && (c.body.replyId === 'r-legacy-500' || c.body.renoteId === 'r-legacy-500')),
+			false,
+		);
+
+		// 1e. extra.visibility 未保存のレガシーレコードで notes/show が 404 -> 自動削除
+		noteShowErrorMap.set('r-legacy-404', 404);
+		repos.reminders.upsert({
+			id: 'r-legacy-404',
+			userId: 'u1',
+			noteId: 'r-legacy-404',
+			isChat: false,
+			thing: 'レガシー404',
+			quoteId: null,
+			notifyAt: clock.nowMs(),
+			times: 0,
+			createdAt: 1000,
+			extra: { scheduled: true },
+		});
+		await reminderPolicy.onRemindTick('r-legacy-404', capturedCtx);
+		assert.equal(repos.reminders.getById('r-legacy-404'), undefined);
 
 		// 2. 61回目忘却(times=60 -> 次回 61 で forget)
 		repos.reminders.upsert({
