@@ -19,6 +19,10 @@ import type { ExtensionPoints } from './extension-points.js';
 import type { FriendHandle } from './friend-handle.js';
 import type { DownloadOptions } from './safe-download.js';
 
+export interface SubscribeReplyOptions {
+	readonly ttlMs?: number | undefined;
+}
+
 export type StopHook = () => void | Promise<void>;
 export type PageEventListener = (event: unknown) => void | Promise<void>;
 
@@ -58,6 +62,7 @@ export interface BuiltinModuleContext {
 		isChat: boolean,
 		id: string,
 		data?: unknown,
+		opts?: SubscribeReplyOptions,
 	): void;
 	unsubscribeReply(moduleName: string, key: string | null): void;
 	scheduleTimer(

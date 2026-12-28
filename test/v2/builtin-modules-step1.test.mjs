@@ -256,6 +256,23 @@ test('Step 2-1 modules: core (名前記憶コンテキスト・引き継ぎ・mo
 	assert.equal(h.repos.friends.getByUserId('u3')?.name ?? null, null);
 	assert.ok(h.apiCalls.some((c) => c.endpoint === 'chat/messages/create-to-user' && c.body.toUserId === 'u3' && c.body.text?.includes('間違ってませんか')));
 
+	// 5c. core: チャットのさん付け確認は「はい/いいえ」以外の発言で解除され、コマンドが通る
+	await emitChat('c-name-1', 'u1', 'alice', 'ぼぶって呼んで');
+	const chatNameCtx = h.repos.contexts.findByChatUser('u1');
+	assert.ok(chatNameCtx);
+	assert.equal(chatNameCtx.key, 'chat:u1');
+	assert.ok(chatNameCtx.expiresAt != null && chatNameCtx.expiresAt > h.clock.nowMs());
+	await emitChat('c-name-esc', 'u1', 'alice', 'version');
+	assert.equal(h.repos.contexts.findByChatUser('u1'), undefined);
+	assert.ok(
+		h.apiCalls.some(
+			(c) =>
+				c.endpoint === 'chat/messages/create-to-user' &&
+				c.body.toUserId === 'u1' &&
+				c.body.text?.includes('v2.0.0-base'),
+		),
+	);
+
 	// 6. follow: users/show 再取得 -> 未フォローなので following/create + like リアクション
 		await sendMention('m8', '@ai フォローして');
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'following/create' && c.body.userId === 'u1'));

@@ -72,6 +72,7 @@ export async function bootV2(options: BootV2Options = {}): Promise<AiRuntime> {
 		const router = new EventRouter({
 			contexts: repos.contexts,
 			selfUserId: account.id,
+			clock,
 			onReact: async (noteId, reaction) => {
 				await client.api('notes/reactions/create', { noteId, reaction });
 			},

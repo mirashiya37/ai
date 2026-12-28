@@ -19,6 +19,12 @@ export interface GuessingGameModuleOptions {
 	readonly rng?: (() => number) | undefined;
 }
 
+const CHAT_GUESSING_TTL_MS = 30 * 60 * 1000;
+
+function makeGuessingContextKey(isChat: boolean, userId: string, sessionId: string, targetId: string): string {
+	return isChat ? `chat:${userId}:${sessionId}` : `note:${targetId}`;
+}
+
 export function createGuessingGameModule(
 	options: GuessingGameModuleOptions = {},
 ): AiModule<BuiltinModuleContext> {
@@ -63,11 +69,19 @@ export function createGuessingGameModule(
 					});
 
 					const reply = await msg.reply(ctx.serifs.guessingGame.started);
-					const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
-					if (targetId) {
-						ctx.subscribeReply('guessing-game', msg.userId, msg.isChat, targetId, {
-							sessionId,
-						} satisfies GuessingContextData);
+					if (reply !== undefined) {
+						const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
+						if (targetId) {
+							const key = makeGuessingContextKey(msg.isChat, msg.userId, sessionId, targetId);
+							ctx.subscribeReply(
+								'guessing-game',
+								key,
+								msg.isChat,
+								targetId,
+								{ sessionId } satisfies GuessingContextData,
+								msg.isChat ? { ttlMs: CHAT_GUESSING_TTL_MS } : undefined,
+							);
+						}
 					}
 
 					return true;
@@ -78,7 +92,7 @@ export function createGuessingGameModule(
 					if (!msg.text) return undefined;
 
 					const ctxData = rawData as GuessingContextData | undefined;
-					if (typeof key === 'string' && key !== msg.userId && !ctxData?.sessionId) {
+					if (typeof key === 'string' && !key.includes(':') && key !== msg.userId && !ctxData?.sessionId) {
 						return false;
 					}
 					const record = findActiveSession(msg.userId, ctxData?.sessionId);
@@ -108,12 +122,20 @@ export function createGuessingGameModule(
 					const guess = msg.extractedText.match(/[0-9]+/);
 					if (!guess?.[0]) {
 						const reply = await msg.reply(ctx.serifs.guessingGame.nan);
-						const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
-						if (targetId) {
-							ctx.unsubscribeReply('guessing-game', key);
-							ctx.subscribeReply('guessing-game', msg.userId, msg.isChat, targetId, {
-								sessionId: record.id,
-							} satisfies GuessingContextData);
+						if (reply !== undefined) {
+							const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
+							if (targetId) {
+								ctx.unsubscribeReply('guessing-game', key);
+								const nextKey = makeGuessingContextKey(msg.isChat, msg.userId, record.id, targetId);
+								ctx.subscribeReply(
+									'guessing-game',
+									nextKey,
+									msg.isChat,
+									targetId,
+									{ sessionId: record.id } satisfies GuessingContextData,
+									msg.isChat ? { ttlMs: CHAT_GUESSING_TTL_MS } : undefined,
+								);
+							}
 						}
 						return undefined;
 					}
@@ -155,12 +177,20 @@ export function createGuessingGameModule(
 
 					const reply = await msg.reply(text);
 					if (!end) {
-						const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
-						if (targetId) {
-							ctx.unsubscribeReply('guessing-game', key);
-							ctx.subscribeReply('guessing-game', msg.userId, msg.isChat, targetId, {
-								sessionId: record.id,
-							} satisfies GuessingContextData);
+						if (reply !== undefined) {
+							const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
+							if (targetId) {
+								ctx.unsubscribeReply('guessing-game', key);
+								const nextKey = makeGuessingContextKey(msg.isChat, msg.userId, record.id, targetId);
+								ctx.subscribeReply(
+									'guessing-game',
+									nextKey,
+									msg.isChat,
+									targetId,
+									{ sessionId: record.id } satisfies GuessingContextData,
+									msg.isChat ? { ttlMs: CHAT_GUESSING_TTL_MS } : undefined,
+								);
+							}
 						}
 					} else if (ctx.extensions.onGameWin) {
 						try {

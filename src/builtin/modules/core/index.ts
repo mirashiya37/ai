@@ -3,6 +3,11 @@ import type { BuiltinMessage, BuiltinModuleContext } from '../../runtime/index.j
 import { safeForInterpolate } from '../../runtime/index.js';
 
 const TITLES = ['さん', 'くん', '君', 'ちゃん', '様', '先生'] as const;
+const CHAT_SET_NAME_TTL_MS = 10 * 60 * 1000;
+
+function makeCoreContextKey(isChat: boolean, userId: string, targetId: string): string {
+	return isChat ? `chat:${userId}` : `note:${targetId}`;
+}
 
 interface SetNameContextData {
 	readonly name: string;
@@ -70,9 +75,18 @@ export function createCoreModule(): AiModule<BuiltinModuleContext> {
 					void msg.reply(ctx.serifs.core.setNameOk(name));
 				} else {
 					void msg.reply(ctx.serifs.core.san).then((reply) => {
+						if (reply === undefined) return;
 						const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
 						if (targetId) {
-							ctx.subscribeReply('core', msg.userId, msg.isChat, targetId, { name, userId: msg.userId });
+							const key = makeCoreContextKey(msg.isChat, msg.userId, targetId);
+							ctx.subscribeReply(
+								'core',
+								key,
+								msg.isChat,
+								targetId,
+								{ name, userId: msg.userId },
+								msg.isChat ? { ttlMs: CHAT_SET_NAME_TTL_MS } : undefined,
+							);
 						}
 					});
 				}
@@ -113,7 +127,8 @@ export function createCoreModule(): AiModule<BuiltinModuleContext> {
 					const data = rawData as SetNameContextData | undefined;
 					if (!msg.text || !data) return undefined;
 
-					const ownerId = data.userId ?? (typeof key === 'string' ? key : undefined);
+					const ownerId =
+						data.userId ?? (typeof key === 'string' && !key.includes(':') ? key : undefined);
 					if (ownerId && msg.userId !== ownerId) return false;
 
 					const done = () => {
@@ -127,12 +142,17 @@ export function createCoreModule(): AiModule<BuiltinModuleContext> {
 					} else if (msg.text.includes('いいえ')) {
 						msg.friend.updateName(data.name);
 						done();
+					} else if (msg.isChat) {
+						ctx.unsubscribeReply('core', key);
+						return false;
 					} else {
 						const reply = await msg.reply(ctx.serifs.core.yesOrNo);
-						const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
+						if (reply === undefined) return undefined;
+						const targetId = (reply as Note | undefined)?.id;
 						if (targetId) {
 							ctx.unsubscribeReply('core', key);
-							ctx.subscribeReply('core', msg.userId, msg.isChat, targetId, data);
+							const nextKey = makeCoreContextKey(false, msg.userId, targetId);
+							ctx.subscribeReply('core', nextKey, false, targetId, data);
 						}
 					}
 					return undefined;

@@ -286,7 +286,7 @@ test('vocabulary-ext 統合: runLearn(フォロー中リアクション)・/keyw
 	const repos = createRepositories(db);
 	const clock = new FakeJstClock(Date.parse('2026-06-10T00:05:00+09:00'));
 	const scheduler = new Scheduler({ clock, kv: repos.kv, timers: repos.timers, dailyPollMs: 60_000 });
-	const router = new EventRouter({ botUserId: 'bot', repos, clock });
+	const router = new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', clock, sleepFn: async () => {} });
 	const { factory, sockets } = createFakeWsFactory();
 
 	const apiCalls = [];

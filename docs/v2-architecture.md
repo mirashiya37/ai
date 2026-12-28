@@ -129,7 +129,7 @@ src/
 | ステージ | 役割 | モジュールと評価順（厳守） |
 |---|---|---|
 | **PRE_FILTER** | 基盤前処理 | 自分自身の投稿除外、Bot 除外、`chatUser` ストリーム管理、返信公開範囲マッピング（公開→公開、ホーム→ホーム、フォロワー限定→ダイレクト、ダイレクト→ダイレクト） |
-| **STAGE 0: ACTIVE_CONTEXT** | 進行中コンテキスト（**全 `mentionHook` より最優先**） | チャットは `userId`、投稿は `replyId` でコンテキストを検索して `contextHook` を実行。**`false` を返した場合のみ STAGE 1 以降へフォールバック** |
+| **STAGE 0: ACTIVE_CONTEXT** | 進行中コンテキスト（**全 `mentionHook` より最優先**） | 検索前に期限切れコンテキスト（`expires_at`）を自動削除し、チャットは最新（`DESC`）・投稿は `replyId`（`ASC`）でコンテキストを検索して `contextHook` を実行。**`false` を返した場合のみ STAGE 1 以降へフォールバック** |
 | **STAGE 1: SYSTEM & MASTER** | コア・マスター系（3） | 1. `core` → 2. **`keyword`**（※必ず `core` の直後） → 3. **`master-nickname`** |
 | **STAGE 2: PRE_TALK_FEATURE** | `talk` より優先（3） | 1. `aichat` → 2. `reminder` → 3. **`know`**（※必ず `talk` より前） |
 | **STAGE 3: NATURAL_TALK** | 自然会話（1） | 1. **`talk`**（※後続13モジュールより前を維持） |

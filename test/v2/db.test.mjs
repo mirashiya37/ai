@@ -176,8 +176,33 @@ test('ContextsRepository / RemindersRepository / TimersRepository: 基本クエ�
 		});
 		assert.equal(contexts.findByChatUser('u1').id, 'c1');
 		assert.equal(contexts.findByNoteId('n1').id, 'c2');
+		// findByChatUser は最新優先(DESC)、findByNoteId は最古優先(ASC)を維持
+		contexts.upsert({
+			id: 'c1-new',
+			isChat: true,
+			noteId: null,
+			userId: 'u1',
+			module: 'core',
+			key: 'chat:u1',
+			data: {},
+			expiresAt: 3000,
+			createdAt: 600,
+		});
+		contexts.upsert({
+			id: 'c2-new',
+			isChat: false,
+			noteId: 'n1',
+			userId: null,
+			module: 'reminder',
+			key: 'r1',
+			data: {},
+			expiresAt: 5000,
+			createdAt: 600,
+		});
+		assert.equal(contexts.findByChatUser('u1').id, 'c1-new');
+		assert.equal(contexts.findByNoteId('n1').id, 'c2');
 		assert.equal(contexts.purgeExpired(2000), 1);
-		assert.equal(contexts.findByChatUser('u1'), undefined);
+		assert.equal(contexts.findByChatUser('u1').id, 'c1-new');
 		assert.equal(contexts.findByNoteId('n1').id, 'c2');
 
 		reminders.upsert({

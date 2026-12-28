@@ -191,3 +191,46 @@ test('V2_ROUTING_MANIFEST: 全28モジュールが重複なく配置され、v2-
 	assert.equal(baseAll.length, 25);
 	assert.equal(new Set(baseAll).size, 25);
 });
+
+test('EventRouter: 期限切れコンテキストをディスパッチ前にパージし mentionHook へ流す', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { contexts } = createRepositories(db);
+		let now = 1000;
+		const router = new EventRouter({
+			contexts,
+			clock: { nowMs: () => now },
+			sleepFn: async () => {},
+		});
+		let ctxCalled = false;
+		let mentionCalled = false;
+		router.registerContextHook('core', async () => {
+			ctxCalled = true;
+			return true;
+		});
+		router.registerMentionHook('SYSTEM_MASTER', 'core', async () => {
+			mentionCalled = true;
+			return true;
+		});
+		contexts.upsert({
+			id: 'c-exp',
+			isChat: true,
+			noteId: null,
+			userId: 'u1',
+			module: 'core',
+			key: 'chat:u1',
+			data: {},
+			expiresAt: 1500,
+			createdAt: 1000,
+		});
+		now = 2000;
+		const out = await router.handleMessage(makeMsg({ id: 'ch1', isChat: true }));
+		assert.equal(ctxCalled, false);
+		assert.equal(mentionCalled, true);
+		assert.equal(out.handledBy, 'core');
+		assert.equal(out.usedContext, false);
+		assert.equal(contexts.findByChatUser('u1'), undefined);
+	} finally {
+		db.close();
+	}
+});

@@ -39,6 +39,7 @@ export function resolveReplyVisibility(
 export interface EventRouterOptions {
 	contexts: ContextsRepository;
 	selfUserId?: string | undefined;
+	clock?: { nowMs(): number } | undefined;
 	onReact?: ((noteId: string, reaction: string) => Promise<void> | void) | undefined;
 	sleepFn?: ((ms: number) => Promise<void>) | undefined;
 	logger?: LogFn | undefined;
@@ -72,6 +73,7 @@ function isHandlerObject(val: unknown): val is HandlerResult {
 export class EventRouter {
 	private readonly contexts: ContextsRepository;
 	private readonly selfUserId: string | undefined;
+	private readonly nowMs: () => number;
 	private readonly onReact: ((noteId: string, reaction: string) => Promise<void> | void) | undefined;
 	private readonly sleepFn: (ms: number) => Promise<void>;
 	private readonly logger: LogFn;
@@ -82,6 +84,7 @@ export class EventRouter {
 	constructor(options: EventRouterOptions) {
 		this.contexts = options.contexts;
 		this.selfUserId = options.selfUserId;
+		this.nowMs = options.clock ? () => options.clock!.nowMs() : () => Date.now();
 		this.onReact = options.onReact;
 		this.sleepFn = options.sleepFn ?? defaultSleep;
 		this.logger = options.logger ?? (() => {});
@@ -139,6 +142,7 @@ export class EventRouter {
 		};
 
 		// STAGE 0: ACTIVE_CONTEXT(全 mentionHook より最優先)
+		this.contexts.purgeExpired(this.nowMs());
 		const isNoContext = !msg.isChat && msg.replyId === null;
 		const context = isNoContext
 			? undefined

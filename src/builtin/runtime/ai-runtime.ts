@@ -584,7 +584,8 @@ export class AiRuntime {
 			useSharedConnection: (channel) => this.opts.stream.useSharedConnection(channel),
 			connectToChannel: (channel, params) => this.opts.stream.connectToChannel(channel, params),
 
-			subscribeReply: (moduleName, key, isChat, id, data) => {
+			subscribeReply: (moduleName, key, isChat, id, data, opts) => {
+				const now = this.opts.clock.nowMs();
 				this.opts.repos.contexts.upsert({
 					id: randomUUID(),
 					isChat,
@@ -593,8 +594,8 @@ export class AiRuntime {
 					module: moduleName,
 					key,
 					data,
-					expiresAt: null,
-					createdAt: this.opts.clock.nowMs(),
+					expiresAt: opts?.ttlMs != null ? now + opts.ttlMs : null,
+					createdAt: now,
 				});
 			},
 

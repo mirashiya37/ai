@@ -258,6 +258,20 @@ test('guessing-game: 開始 -> 非数字 -> 大きい/小さい/Again -> 正解�
 		assert.equal(wins.length, 1);
 		assert.equal(wins[0].game, 'guessing-game');
 		assert.equal(wins[0].userId, 'u1');
+
+		// チャット数当てコンテキストには 30 分 TTL と分離された key が付く
+		h.emitChannel('main', 'newChatMessage', {
+			id: 'ch-g0',
+			createdAt: '',
+			fromUserId: 'u1',
+			fromUser: { id: 'u1', name: 'Alice', username: 'alice', host: null },
+			text: '数当て',
+		});
+		await new Promise((r) => setTimeout(r, 25));
+		const chatCtx = h.repos.contexts.findByChatUser('u1');
+		assert.ok(chatCtx);
+		assert.ok(chatCtx.key?.startsWith('chat:u1:'));
+		assert.equal(chatCtx.expiresAt, chatCtx.createdAt + 30 * 60 * 1000);
 	} finally {
 		await h.runtime.stop();
 	}

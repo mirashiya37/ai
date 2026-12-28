@@ -286,7 +286,7 @@ test('migrateFromLegacy: 同一ユーザーの10件以上のコンテキスト�
 		assert.equal(report.mergedDuplicates.friends, 1);
 		assert.equal(report.mergedDuplicates.moduleData, 1);
 		assert.equal(repos.friends.getByUserId('u1').name, '最初の名前');
-		assert.equal(repos.contexts.findByChatUser('u1').key, 'rem-1');
+		assert.equal(repos.contexts.findByChatUser('u1').key, 'rem-12');
 		assert.deepEqual(
 			repos.contexts.listAll().map((c) => c.key),
 			Array.from({ length: 12 }, (_, i) => `rem-${i + 1}`),

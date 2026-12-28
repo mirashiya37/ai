@@ -127,14 +127,23 @@ export function createTalkExtension(
 	): void => {
 		void replyWithMention(msg, text)
 			.then((reply) => {
+				if (reply === undefined) return;
 				const note = reply as Note | undefined;
 				const targetId = msg.isChat ? msg.userId : note?.id;
 				if (!targetId) return;
-				ctx.subscribeReply('talk', msg.userId, msg.isChat, targetId, {
-					...data,
-					userId: msg.userId,
-					at: ctx.clock.nowMs(),
-				});
+				const key = msg.isChat ? `chat:${msg.userId}` : `note:${targetId}`;
+				ctx.subscribeReply(
+					'talk',
+					key,
+					msg.isChat,
+					targetId,
+					{
+						...data,
+						userId: msg.userId,
+						at: ctx.clock.nowMs(),
+					},
+					msg.isChat ? { ttlMs: 10 * 60 * 1000 } : undefined,
+				);
 			})
 			.catch((err) => ctx.log('talk', `Failed to propose a nickname: ${String(err)}`));
 	};
@@ -469,7 +478,7 @@ export function createTalkExtension(
 		const data = rawData as AdanaContextData | undefined;
 		if (msg.text == null || data == null) return false;
 
-		const ownerId = data.userId ?? (typeof key === 'string' ? key : undefined);
+		const ownerId = data.userId ?? (typeof key === 'string' && !key.includes(':') ? key : undefined);
 		if (ownerId && msg.userId !== ownerId) return false;
 
 		if (

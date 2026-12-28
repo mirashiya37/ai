@@ -73,7 +73,7 @@ export class ContextsRepository {
 	}
 
 	findByChatUser(userId: string): ContextRecord | undefined {
-		const row = this.db.prepare('SELECT * FROM contexts WHERE is_chat = 1 AND user_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1')
+		const row = this.db.prepare('SELECT * FROM contexts WHERE is_chat = 1 AND user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
 			.get(userId) as ContextRow | undefined;
 		return row ? rowToRecord(row) : undefined;
 	}
