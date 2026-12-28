@@ -188,11 +188,13 @@ test('CustomEmojiCatalogService: 30分キャッシュ・失敗時1分リトラ�
 });
 
 const requireRealSudachi = process.env.AI_REQUIRE_SUDACHI === 'true';
+const realSudachiAvailable = hasRealSudachi();
 
 test(
 	'SudachiMorphService(resident): 実 sudachipy で連続バッチ・16KB超大容量・空文字入力の EOS 一致を検証する',
-	{ skip: !requireRealSudachi && !hasRealSudachi() ? 'sudachipy が PATH にないためスキップ' : false },
+	{ skip: !requireRealSudachi && !realSudachiAvailable ? 'sudachipy が PATH にないためスキップ' : false },
 	async () => {
+		assert.ok(realSudachiAvailable, 'AI_REQUIRE_SUDACHI=true ですが sudachipy が PATH にありません');
 		const svc = new SudachiMorphService({ mode: 'resident', timeoutMs: 30_000 });
 		try {
 			// 1バッチ目: 空文字・空白のみを含む入力でも EOS 数が入力件数と一致する
