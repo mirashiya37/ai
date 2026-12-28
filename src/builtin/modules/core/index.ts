@@ -6,6 +6,7 @@ const TITLES = ['さん', 'くん', '君', 'ちゃん', '様', '先生'] as cons
 
 interface SetNameContextData {
 	readonly name: string;
+	readonly userId?: string | undefined;
 }
 
 export function createCoreModule(): AiModule<BuiltinModuleContext> {
@@ -16,16 +17,23 @@ export function createCoreModule(): AiModule<BuiltinModuleContext> {
 				if (!msg.text) return false;
 				if (!msg.includes(['引継', '引き継ぎ', '引越', '引っ越し'])) return false;
 
+				if (!msg.isChat) {
+					void msg.reply(ctx.serifs.core.transferNeedDm);
+					return true;
+				}
+
 				const code = msg.friend.generateTransferCode();
 				void msg.reply(ctx.serifs.core.transferCode(code));
 				return true;
 			};
 
 			const transferEnd = (msg: BuiltinMessage): boolean => {
-				if (!msg.text) return false;
-				if (!msg.text.startsWith('「') || !msg.text.endsWith('」')) return false;
+				if (!msg.isChat || !msg.text) return false;
+				const trimmed = msg.text.trim();
+				if (!trimmed.startsWith('「') || !trimmed.endsWith('」')) return false;
 
-				const code = msg.text.substring(1, msg.text.length - 1);
+				const code = trimmed.substring(1, trimmed.length - 1);
+				if (!code) return false;
 				const succ = msg.friend.transferMemory(code);
 
 				if (succ) {
@@ -64,7 +72,7 @@ export function createCoreModule(): AiModule<BuiltinModuleContext> {
 					void msg.reply(ctx.serifs.core.san).then((reply) => {
 						const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
 						if (targetId) {
-							ctx.subscribeReply('core', msg.userId, msg.isChat, targetId, { name });
+							ctx.subscribeReply('core', msg.userId, msg.isChat, targetId, { name, userId: msg.userId });
 						}
 					});
 				}
@@ -103,7 +111,10 @@ export function createCoreModule(): AiModule<BuiltinModuleContext> {
 				contextHook: async (key, rawMsg, rawData) => {
 					const msg = rawMsg as BuiltinMessage;
 					const data = rawData as SetNameContextData | undefined;
-					if (!msg.text || !data) return;
+					if (!msg.text || !data) return undefined;
+
+					const ownerId = data.userId ?? (typeof key === 'string' ? key : undefined);
+					if (ownerId && msg.userId !== ownerId) return false;
 
 					const done = () => {
 						void msg.reply(ctx.serifs.core.setNameOk(msg.friend.name));
@@ -124,6 +135,7 @@ export function createCoreModule(): AiModule<BuiltinModuleContext> {
 							ctx.subscribeReply('core', msg.userId, msg.isChat, targetId, data);
 						}
 					}
+					return undefined;
 				},
 			};
 		},

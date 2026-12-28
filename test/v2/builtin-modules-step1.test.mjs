@@ -205,15 +205,56 @@ test('Step 2-1 modules: core (名前記憶コンテキスト・引き継ぎ・mo
 	await sendMention('m5', '@ai modules');
 	assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text.includes('sleep-report')));
 
-	// 5. core: setName (敬称なし -> 「さん付け？」 -> 「はい」で「ありすさん」確定)
+	// 5. core: setName (敬称なし -> 「さん付け？」 -> 第三者の「はい」は無視 -> 本人の「はい」で確定)
 	const beforeCount = h.apiCalls.length;
 	await sendMention('m6', '@ai ありすって呼んで');
 	const sanCall = h.apiCalls.slice(beforeCount).find((c) => c.endpoint === 'notes/create');
 	assert.equal(sanCall.body.text, 'さん付けした方がいいですか？');
 
 	const botReplyId = h.repos.contexts.listAll()[0].noteId;
+	h.emitChannel('main', 'mention', {
+		id: 'm7-other',
+		createdAt: '2026-12-22T03:00:00.000Z',
+		userId: 'u2',
+		user: { id: 'u2', name: 'Bob', username: 'bob', host: null },
+		text: '@ai はい',
+		cw: null,
+		visibility: 'public',
+		replyId: botReplyId,
+		renoteId: null,
+	});
+	await new Promise((r) => setTimeout(r, 25));
+	assert.equal(h.repos.friends.getByUserId('u2')?.name ?? null, null);
+	assert.equal(h.repos.contexts.listAll().filter((c) => c.module === 'core').length, 1);
+
 	await sendMention('m7', '@ai はい', botReplyId);
 	assert.equal(h.repos.friends.getByUserId('u1').name, 'ありすさん');
+
+	// 5b. core: 記憶引き継ぎはチャット限定 & 使い捨て
+	const emitChat = async (id, userId, username, text) => {
+		h.emitChannel('main', 'newChatMessage', {
+			id,
+			createdAt: '2026-12-22T03:00:00.000Z',
+			fromUserId: userId,
+			fromUser: { id: userId, name: username, username, host: null },
+			text,
+		});
+		await new Promise((r) => setTimeout(r, 25));
+	};
+	await sendMention('m-tr-pub', '@ai 引き継ぎ');
+	assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'm-tr-pub' && c.body.text.includes('チャット')));
+	await emitChat('c-tr-1', 'u1', 'alice', '引き継ぎ');
+	const codeMsg = h.apiCalls.find((c) => c.endpoint === 'chat/messages/create-to-user' && c.body.text?.includes('合言葉は「'));
+	assert.ok(codeMsg);
+	const codeMatch = codeMsg.body.text.match(/「(.+?)」/);
+	assert.ok(codeMatch?.[1]);
+	const issuedCode = codeMatch[1];
+	await emitChat('c-tr-2', 'u2', 'bob', `「${issuedCode}」`);
+	assert.equal(h.repos.friends.getByUserId('u2')?.name, 'ありすさん');
+	// 2回目は失敗
+	await emitChat('c-tr-3', 'u3', 'charlie', `「${issuedCode}」`);
+	assert.equal(h.repos.friends.getByUserId('u3')?.name ?? null, null);
+	assert.ok(h.apiCalls.some((c) => c.endpoint === 'chat/messages/create-to-user' && c.body.toUserId === 'u3' && c.body.text?.includes('間違ってませんか')));
 
 	// 6. follow: users/show 再取得 -> 未フォローなので following/create + like リアクション
 		await sendMention('m8', '@ai フォローして');

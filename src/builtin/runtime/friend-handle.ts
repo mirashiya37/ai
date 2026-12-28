@@ -2,6 +2,8 @@ import type { FriendRecord, FriendsRepository, JstClock, LogFn, User } from '../
 import { genItem } from '../vocabulary.js';
 import { isSameJstDay } from './helpers.js';
 
+export const TRANSFER_CODE_TTL_MS = 24 * 60 * 60 * 1000;
+
 export interface FriendHandleDeps {
 	readonly friends: FriendsRepository;
 	readonly clock: JstClock;
@@ -244,20 +246,53 @@ export class FriendHandle {
 		this.reload();
 		const code = genItem();
 		this.record.extra.transferCode = code;
+		this.record.extra.transferCodeIssuedAt = this.deps.clock.nowMs();
 		this.save();
 		return code;
 	}
 
 	transferMemory(code: string): boolean {
+		if (!code) return false;
 		this.reload();
 		const all = this.deps.friends.listAll();
 		const src = all.find((f) => f.extra.transferCode === code);
 		if (!src) return false;
 
+		const issuedAt = src.extra.transferCodeIssuedAt;
+		const now = this.deps.clock.nowMs();
+		const clearCode = (target: FriendRecord) => {
+			delete target.extra.transferCode;
+			delete target.extra.transferCodeIssuedAt;
+		};
+
+		if (
+			typeof issuedAt !== 'number' ||
+			!Number.isFinite(issuedAt) ||
+			now - issuedAt > TRANSFER_CODE_TTL_MS
+		) {
+			if (src.userId === this.record.userId) {
+				clearCode(this.record);
+				this.save();
+			} else {
+				clearCode(src);
+				src.updatedAt = now;
+				this.deps.friends.upsert(src);
+			}
+			return false;
+		}
+
 		this.record.name = src.name;
 		this.record.love = src.love;
 		this.record.married = src.married;
+		this.record.reversiStrength = src.reversiStrength;
 		this.record.perModulesData = structuredClone(src.perModulesData);
+		if (src.userId === this.record.userId) {
+			clearCode(this.record);
+		} else {
+			clearCode(src);
+			src.updatedAt = now;
+			this.deps.friends.upsert(src);
+		}
 		this.save();
 		return true;
 	}

@@ -192,13 +192,35 @@ test('FriendHandle: 親愛度の1日上限(旧 Y/M1/D 互換)・減算・incLove
 		assert.equal(f.love, -1);
 		assert.equal(f.name, null);
 
-		// 引き継ぎコード生成 & 別ユーザーへの記憶引き継ぎ
+		// 引き継ぎコード生成 & 別ユーザーへの記憶引き継ぎ (reversiStrength 含む・使い捨て)
 		f.updateName('ありすちゃん');
+		f.updateReversiStrength(4);
 		const code = f.generateTransferCode();
 		const f2 = FriendHandle.getOrCreate({ id: 'u2', name: 'Alice2', username: 'alice2', host: null }, deps);
 		assert.equal(f2.transferMemory('存在しないコード'), false);
 		assert.equal(f2.transferMemory(code), true);
 		assert.equal(f2.name, 'ありすちゃん');
+		assert.equal(f2.reversiStrength, 4);
+		// 使用済みコードは再利用できない
+		const f3 = FriendHandle.getOrCreate({ id: 'u3', name: 'Alice3', username: 'alice3', host: null }, deps);
+		assert.equal(f3.transferMemory(code), false);
+		assert.equal(f3.name, null);
+
+		// 24時間超過で期限切れになり、コードが削除される
+		const expiredCode = f.generateTransferCode();
+		clock.advanceMs(24 * 60 * 60 * 1000 + 1);
+		assert.equal(f3.transferMemory(expiredCode), false);
+		assert.equal(f3.name, null);
+		assert.equal(friends.getByUserId('u1')?.extra.transferCode, undefined);
+
+		// 発行時刻(transferCodeIssuedAt)のない旧コードは無効化され削除される
+		const legacyRec = friends.getByUserId('u1');
+		legacyRec.extra.transferCode = '旧コード';
+		delete legacyRec.extra.transferCodeIssuedAt;
+		friends.upsert(legacyRec);
+		assert.equal(f3.transferMemory('旧コード'), false);
+		assert.equal(f3.name, null);
+		assert.equal(friends.getByUserId('u1')?.extra.transferCode, undefined);
 
 		// 競合再現テスト: 同一ユーザーの別ハンドルBが遅れて updateUser しても、ハンドルAの incLove/updateName が消えない
 		const handleA = FriendHandle.lookup('u1', deps);
