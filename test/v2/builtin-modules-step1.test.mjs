@@ -86,6 +86,7 @@ function createHarness(options = {}) {
 	const router = new EventRouter({
 		contexts: repos.contexts,
 		selfUserId: 'bot',
+		clock,
 		onReact: async (noteId, reaction) => {
 			await client.api('notes/reactions/create', { noteId, reaction });
 		},
@@ -272,6 +273,39 @@ test('Step 2-1 modules: core (名前記憶コンテキスト・引き継ぎ・mo
 				c.body.text?.includes('v2.0.0-base'),
 		),
 	);
+
+	// 5d. core: チャットのさん付け確認で「うん」->「さん」付き、「ううん」->敬称なし
+	await emitChat('c-name-un1', 'u1', 'alice', 'ぽちって呼んで');
+	assert.ok(h.repos.contexts.findByChatUser('u1'));
+	await emitChat('c-name-un2', 'u1', 'alice', 'うん');
+	assert.equal(h.repos.friends.getByUserId('u1')?.name, 'ぽちさん');
+	await emitChat('c-name-uun1', 'u1', 'alice', 'たまって呼んで');
+	assert.ok(h.repos.contexts.findByChatUser('u1'));
+	await emitChat('c-name-uun2', 'u1', 'alice', 'ううん');
+	assert.equal(h.repos.friends.getByUserId('u1')?.name, 'たま');
+
+	// 5e. core: 「はい、大丈夫です」は肯定、「つけてほしくない」は否定、「占いお願い」等は確認解除
+	await emitChat('c-name-ok1', 'u1', 'alice', 'ころって呼んで');
+	await emitChat('c-name-ok2', 'u1', 'alice', 'はい、大丈夫です');
+	assert.equal(h.repos.friends.getByUserId('u1')?.name, 'ころさん');
+	await emitChat('c-name-no1', 'u1', 'alice', 'みけって呼んで');
+	await emitChat('c-name-no2', 'u1', 'alice', 'つけてほしくない');
+	assert.equal(h.repos.friends.getByUserId('u1')?.name, 'みけ');
+	await emitChat('c-name-no3', 'u1', 'alice', 'とらって呼んで');
+	await emitChat('c-name-no4', 'u1', 'alice', 'つけて欲しくない');
+	assert.equal(h.repos.friends.getByUserId('u1')?.name, 'とら');
+	await emitChat('c-name-ign1', 'u1', 'alice', 'くろって呼んで');
+	await emitChat('c-name-ign2', 'u1', 'alice', '占いお願い');
+	assert.equal(h.repos.contexts.findByChatUser('u1'), undefined);
+	assert.equal(h.repos.friends.getByUserId('u1')?.name, 'とら');
+
+	// 5f. core: チャットのさん付け確認は 10 分経過後に失効し「はい」で名前が変わらない
+	await emitChat('c-name-ttl1', 'u1', 'alice', 'しろって呼んで');
+	assert.ok(h.repos.contexts.findByChatUser('u1'));
+	h.clock.advanceMs(10 * 60 * 1000 + 1);
+	await emitChat('c-name-ttl2', 'u1', 'alice', 'はい');
+	assert.equal(h.repos.contexts.findByChatUser('u1'), undefined);
+	assert.equal(h.repos.friends.getByUserId('u1')?.name, 'とら');
 
 	// 6. follow: users/show 再取得 -> 未フォローなので following/create + like リアクション
 		await sendMention('m8', '@ai フォローして');

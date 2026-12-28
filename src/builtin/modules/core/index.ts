@@ -1,9 +1,42 @@
 import type { AiModule, InstalledHooks, Note } from '../../../core/index.js';
 import type { BuiltinMessage, BuiltinModuleContext } from '../../runtime/index.js';
-import { safeForInterpolate } from '../../runtime/index.js';
+import { hankakuToZenkaku, katakanaToHiragana, safeForInterpolate } from '../../runtime/index.js';
 
 const TITLES = ['さん', 'くん', '君', 'ちゃん', '様', '先生'] as const;
 const CHAT_SET_NAME_TTL_MS = 10 * 60 * 1000;
+const SET_NAME_NO_WORDS = [
+	'いいえ',
+	'ううん',
+	'いや',
+	'いらない',
+	'いらん',
+	'不要',
+	'つけなくて',
+	'付けなくて',
+	'つけてほしくない',
+	'付けてほしくない',
+	'つけて欲しくない',
+	'付けて欲しくない',
+	'つけないで',
+	'付けないで',
+	'なしで',
+	'無しで',
+] as const;
+const SET_NAME_YES_WORDS = ['はい', 'うん', 'いいよ', 'お願い', 'おねがい', 'つけて', '付けて'] as const;
+
+function startsWithAny(text: string, words: readonly string[]): boolean {
+	const normalized = katakanaToHiragana(hankakuToZenkaku(text))
+		.toLowerCase()
+		.replace(/^[\s、。，．,.!！?？…～~\uff5e「『(（]+/, '');
+	return words.some((word) => normalized.startsWith(katakanaToHiragana(word).toLowerCase()));
+}
+
+function isNegatedTsukete(text: string): boolean {
+	const normalized = katakanaToHiragana(hankakuToZenkaku(text))
+		.toLowerCase()
+		.replace(/^[\s、。，．,.!！?？…～~\uff5e「『(（]+/, '');
+	return /^(?:つけて|付けて).*(?:ない|なくて)/.test(normalized);
+}
 
 function makeCoreContextKey(isChat: boolean, userId: string, targetId: string): string {
 	return isChat ? `chat:${userId}` : `note:${targetId}`;
@@ -136,11 +169,13 @@ export function createCoreModule(): AiModule<BuiltinModuleContext> {
 						ctx.unsubscribeReply('core', key);
 					};
 
-					if (msg.text.includes('はい')) {
-						msg.friend.updateName(`${data.name}さん`);
-						done();
-					} else if (msg.text.includes('いいえ')) {
+					// 「ううん」が「うん」や「つけてほしくない」が「つけて」に当たらないよう、先頭一致かつ否定を先に判定する
+					const answerText = msg.extractedText;
+					if (startsWithAny(answerText, SET_NAME_NO_WORDS) || isNegatedTsukete(answerText)) {
 						msg.friend.updateName(data.name);
+						done();
+					} else if (startsWithAny(answerText, SET_NAME_YES_WORDS)) {
+						msg.friend.updateName(`${data.name}さん`);
 						done();
 					} else if (msg.isChat) {
 						ctx.unsubscribeReply('core', key);
