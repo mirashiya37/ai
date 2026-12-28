@@ -90,7 +90,6 @@ jobs:
           tags: tag:ci
           ping: ${{ secrets.DEPLOY_SSH_HOST }}
 
-      # サーバ上の固定スクリプトを sudo で実行する。スタックのディレクトリとイメージ名はサーバ側に書いてあり、
-      # ここから渡すのはコミットSHAだけ。デプロイ用ユーザーは docker を直接使えず、sudo で実行できるのもこのスクリプトだけ
+      # サーバ側のデプロイスクリプトを実行する
       - name: Deploy over Tailscale SSH
         run: tailscale ssh "$SSH_USER@$SSH_HOST" sudo -n /usr/local/sbin/deploy-ai "$GITHUB_SHA"
