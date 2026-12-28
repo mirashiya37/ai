@@ -25,7 +25,6 @@ import {
 	notifyMaster,
 	or,
 	replyWithMention,
-	startsWithReplyWord,
 	withMention,
 } from '../../built/builtin/runtime/index.js';
 import { genItem } from '../../built/builtin/vocabulary.js';
@@ -75,15 +74,6 @@ test('helpers: includes / or / choosePool / isMaster / byLove / isSameJstDay / m
 	assert.equal(includes('ｱｲｳｴｵ', ['あいう']), true);
 	assert.equal(or('藍ちゃんおはよー！', ['おはよ']), true);
 	assert.equal(or('セーラー', ['セーラー']), true);
-
-	assert.equal(startsWithReplyWord('はい', ['はい']), true);
-	assert.equal(startsWithReplyWord('はい、終わりました', ['はい']), true);
-	assert.equal(startsWithReplyWord('はい\u301c', ['はい']), true);
-	assert.equal(startsWithReplyWord('はい\uff5e', ['はい']), true);
-	assert.equal(startsWithReplyWord('はい🙂', ['はい']), true);
-	assert.equal(startsWithReplyWord('はい！', ['はい']), true);
-	assert.equal(startsWithReplyWord('ハイタッチ', ['はい']), false);
-	assert.equal(startsWithReplyWord('はいたっち', ['はい']), false);
 
 	assert.deepEqual(choosePool(['a'], ['b'], 0.6, () => 0.2), ['a']);
 	assert.deepEqual(choosePool([], ['b'], 0.6, () => 0.2), ['b']);

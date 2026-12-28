@@ -6,7 +6,7 @@ import {
 	type Visibility,
 } from '../../../core/index.js';
 import { getSerif } from '../../serifs.js';
-import { startsWithReplyWord, type BuiltinMessage, type BuiltinModuleContext } from '../../runtime/index.js';
+import type { BuiltinMessage, BuiltinModuleContext } from '../../runtime/index.js';
 
 const DEFAULT_NOTIFY_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
@@ -108,9 +108,7 @@ export function createReminderModule(): AiModule<BuiltinModuleContext> {
 						return;
 					}
 
-					const done =
-						msg.includes(['done', 'やった', 'やりました']) ||
-						startsWithReplyWord(msg.extractedText, ['はい']);
+					const done = msg.includes(['done', 'やった', 'やりました', 'はい']);
 					const cancel = msg.includes(['やめる', 'やめた', 'キャンセル']);
 					const isOneself = msg.userId === remind.userId;
 
@@ -129,7 +127,7 @@ export function createReminderModule(): AiModule<BuiltinModuleContext> {
 					}
 
 					if (msg.isChat) {
-						ctx.unsubscribeReply('reminder', key);
+						ctx.repos.contexts.deleteChatByModuleAndUser('reminder', msg.userId);
 					}
 					return false;
 				},

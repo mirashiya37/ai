@@ -56,25 +56,6 @@ export function includes(text: string | null | undefined, words: readonly string
 	return normalizedWords.some((word) => normalized.includes(word));
 }
 
-/**
- * メンション除去済みテキストの先頭が指定語と一致し、直後が末尾・空白・句読点・記号等の境界であるかを判定する。
- * 例: 「はい」「はい、終わりました」「はい〜」は一致し、「ハイタッチ」「はいたっち」は一致しない。
- */
-export function startsWithReplyWord(text: string | null | undefined, words: readonly string[]): boolean {
-	if (text == null) return false;
-	const normalized = katakanaToHiragana(hankakuToZenkaku(text)).trim().toLowerCase();
-	if (normalized.length === 0) return false;
-	for (const word of words) {
-		const target = katakanaToHiragana(word).toLowerCase();
-		if (!normalized.startsWith(target)) continue;
-		const rest = normalized.slice(target.length);
-		if (rest.length === 0 || /^[\s、。，．,.!！?？~\u301c\uff5eー…♪♥♡:：()（）\[\]「」]|^[\p{Emoji_Presentation}\p{Extended_Pictographic}]/u.test(rest)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 export function or(text: string | null | undefined, words: readonly (string | RegExp)[]): boolean {
 	if (text == null) return false;
 	const normalized = katakanaToHiragana(hankakuToZenkaku(text));

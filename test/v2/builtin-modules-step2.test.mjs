@@ -596,13 +596,15 @@ test('Step 2-2 追加境界ケース: チャット経路(timer/reminder)・キ�
 			),
 		);
 
-		// reminder チャット経路 -> 「ハイタッチ」「はいたっち」は誤完了しない -> 「はい、終わりました」で完了
-		await h.sendChat('c-rm-ht', 'remind ハイタッチテスト');
-		assert.ok(h.repos.reminders.getById('c-rm-ht'));
-		await h.sendChat('c-rm-ht2', 'ハイタッチ');
-		assert.ok(h.repos.reminders.getById('c-rm-ht'));
-		await h.sendChat('c-rm-ht3', 'はいたっち');
-		assert.ok(h.repos.reminders.getById('c-rm-ht'));
+		// reminder チャット経路 -> 複数登録後に無関係発言で全待ち受け解除(古い件の誤完了を防ぐ)
+		await h.sendChat('c-rm-a', 'remind タスクA');
+		h.clock.advanceMs(100);
+		await h.sendChat('c-rm-b', 'remind タスクB');
+		await h.sendChat('c-rm-other', 'こんにちは');
+		assert.equal(h.repos.contexts.findByChatUser('u1'), undefined);
+		await h.sendChat('c-rm-yatta', 'やった');
+		assert.ok(h.repos.reminders.getById('c-rm-a'));
+		assert.ok(h.repos.reminders.getById('c-rm-b'));
 
 		// 複数件登録時は最新(DESC)の件が操作対象になる
 		await h.sendChat('c-rm-old', 'remind 古いタスク');

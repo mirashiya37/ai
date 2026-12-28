@@ -103,6 +103,13 @@ export class ContextsRepository {
 		return Number(res.changes);
 	}
 
+	deleteChatByModuleAndUser(module: string, userId: string): number {
+		const res = this.db
+			.prepare('DELETE FROM contexts WHERE is_chat = 1 AND module = ? AND user_id = ?')
+			.run(module, userId);
+		return Number(res.changes);
+	}
+
 	purgeExpired(nowMs: number): number {
 		const res = this.db.prepare('DELETE FROM contexts WHERE expires_at IS NOT NULL AND expires_at <= ?')
 			.run(nowMs);
