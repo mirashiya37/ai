@@ -39,6 +39,7 @@ npm run build && npm run check:boundaries && npm test
 | | `scheduler.test.mjs` | JST 日次ジョブ・旧日付キー互換・リトライ・SQLite 永続タイマー |
 | | `services.test.mjs` | Sudachi パース・実 `sudachipy` 常駐処理(16KB 超含む)・Skia 描画・LLM・絵文字カタログ |
 | **Builtin 標準25モジュール** | `builtin-runtime.test.mjs` | `AiRuntime`・`FriendHandle`・`BuiltinMessage`・`helpers`・`genItem()` 決定性 |
+| | `safe-download.test.mjs` | `downloadBuffer` / `url2base64` / `url2json` の BlockList・DNS 解決・リダイレクト・サイズ上限・タイムアウト制限 |
 | | `builtin-modules-step1.test.mjs` | `core` / `ping` / `dice` / `emoji` / `follow` / `welcome` / `sleep-report` / `server` |
 | | `builtin-modules-step2.test.mjs` | `talk` / `birthday` / `valentine` / `timer` / `reminder` / `noting` / `poll` |
 | | `builtin-modules-step3.test.mjs` | `fortune` (同日乱数再現性) / `guessing-game` / `kazutori` / `reversi` (実 ESM Worker) |
