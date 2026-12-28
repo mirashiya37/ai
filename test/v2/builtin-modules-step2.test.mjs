@@ -596,7 +596,27 @@ test('Step 2-2 追加境界ケース: チャット経路(timer/reminder)・キ�
 			),
 		);
 
-		// reminder チャット経路 -> キャンセル
+		// reminder チャット経路 -> 「ハイタッチ」「はいたっち」は誤完了しない -> 「はい、終わりました」で完了
+		await h.sendChat('c-rm-ht', 'remind ハイタッチテスト');
+		assert.ok(h.repos.reminders.getById('c-rm-ht'));
+		await h.sendChat('c-rm-ht2', 'ハイタッチ');
+		assert.ok(h.repos.reminders.getById('c-rm-ht'));
+		await h.sendChat('c-rm-ht3', 'はいたっち');
+		assert.ok(h.repos.reminders.getById('c-rm-ht'));
+
+		// 複数件登録時は最新(DESC)の件が操作対象になる
+		await h.sendChat('c-rm-old', 'remind 古いタスク');
+		h.clock.advanceMs(100);
+		await h.sendChat('c-rm-new', 'remind 新しいタスク');
+		await h.sendChat('c-rm-yes', 'はい、終わりました');
+		assert.ok(h.repos.reminders.getById('c-rm-old'));
+		assert.equal(h.repos.reminders.getById('c-rm-new'), undefined);
+
+		// リモート形式のメンション(@ai@host はい)でもノートのリマインダーを完了できる
+		await h.sendMention('rm-remote-yes', '@ai remind リモートテスト');
+		await h.sendMention('rm-remote-reply', '@ai@example.test はい', { replyId: 'rm-remote-yes' });
+		assert.equal(h.repos.reminders.getById('rm-remote-yes'), undefined);
+
 		await h.sendChat('c-rm1', 'remind チャット用タスク');
 		assert.ok(h.repos.reminders.getById('c-rm1'));
 		await h.sendChat('c-rm2', 'キャンセル');
