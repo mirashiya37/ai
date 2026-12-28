@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
 	ROUTING_STAGE_ORDER,
@@ -60,6 +61,8 @@ export interface AiRuntimeOptions {
 	readonly drainTimeoutMs?: number | undefined;
 	/** メッセージ受信時の users/show バックグラウンド更新を有効にするか(既定: true) */
 	readonly refreshUserOnMessage?: boolean | undefined;
+	/** 定期1行ヘルスログの間隔 ms(既定: 1時間、0以下で無効) */
+	readonly healthLogIntervalMs?: number | undefined;
 }
 
 interface ActiveChatChannel {
@@ -79,6 +82,7 @@ export class AiRuntime {
 	private readonly chatTimeoutMs: number;
 	private readonly drainTimeoutMs: number;
 	private readonly refreshUserOnMessage: boolean;
+	private readonly healthLogIntervalMs: number;
 
 	private readonly modules = new Map<string, AiModule<BuiltinModuleContext>>();
 	private readonly stopHooks: StopHook[] = [];
@@ -89,6 +93,7 @@ export class AiRuntime {
 
 	private mainStream: ChannelConnection | null = null;
 	private wakingInterval: ReturnType<typeof setInterval> | null = null;
+	private healthInterval: ReturnType<typeof setInterval> | null = null;
 	private moduleNamesOrder: string[] = [];
 	private lastSleepedAt: number;
 	private started = false;
@@ -106,6 +111,7 @@ export class AiRuntime {
 		this.chatTimeoutMs = options.chatTimeoutMs ?? 2 * 60 * 1000;
 		this.drainTimeoutMs = options.drainTimeoutMs ?? 10_000;
 		this.refreshUserOnMessage = options.refreshUserOnMessage ?? true;
+		this.healthLogIntervalMs = options.healthLogIntervalMs ?? 60 * 60 * 1000;
 
 		const meta = this.opts.repos.kv.get<{ lastWakingAt?: number }>('meta', 'root');
 		this.lastSleepedAt =
@@ -188,9 +194,13 @@ export class AiRuntime {
 		// 3. main ストリーム接続
 		this.attachMainStream(ctx);
 
-		// 4. lastWakingAt 定期更新(10秒おき)
+		// 4. lastWakingAt 定期更新(10秒おき) & 定期1行ヘルスログ(既定1時間おき)
 		this.logWaking();
 		this.wakingInterval = setInterval(() => this.logWaking(), 10_000);
+		if (this.healthLogIntervalMs > 0) {
+			this.healthInterval = setInterval(() => this.logHealth(), this.healthLogIntervalMs);
+			this.healthInterval.unref?.();
+		}
 
 		// 5. ストリーム・スケジューラ開始
 		this.opts.stream.on('_connected_', () => {
@@ -229,6 +239,10 @@ export class AiRuntime {
 		if (this.wakingInterval) {
 			clearInterval(this.wakingInterval);
 			this.wakingInterval = null;
+		}
+		if (this.healthInterval) {
+			clearInterval(this.healthInterval);
+			this.healthInterval = null;
 		}
 
 		// ② 進行中ハンドラと実行中スケジューラジョブのドレイン待機
@@ -309,6 +323,37 @@ export class AiRuntime {
 			this.opts.repos.kv.set('meta', 'root', { ...prev, lastWakingAt: now }, now);
 		} catch (err) {
 			this.logger(`[runtime] Failed to update lastWakingAt: ${String(err)}`);
+		}
+	}
+
+	logHealth(): void {
+		try {
+			const mem = process.memoryUsage();
+			const rssMb = (mem.rss / (1024 * 1024)).toFixed(1);
+			const heapMb = (mem.heapUsed / (1024 * 1024)).toFixed(1);
+			const dbPath = this.opts.db.filePath;
+			const fileSizeKb = (p: string): string => {
+				try {
+					return (fs.statSync(p).size / 1024).toFixed(1);
+				} catch {
+					return '0.0';
+				}
+			};
+			const dbKb = dbPath === ':memory:' ? '0.0' : fileSizeKb(dbPath);
+			const walKb = dbPath === ':memory:' ? '0.0' : fileSizeKb(`${dbPath}-wal`);
+			const ws = this.opts.stream.getStats();
+			const morph = this.opts.morph.getStats?.();
+			const morphPart = morph
+				? `morph=${morph.mode}/${morph.residentAlive ? 'up' : 'down'}(q=${morph.interactiveQueueLength}+${morph.backgroundQueueLength},restarts=${morph.restartCount},exits=${morph.unexpectedExitCount})`
+				: 'morph=n/a';
+			const friendsCache = this.opts.repos.friends.getCacheSize();
+			const contextsCount = this.opts.repos.contexts.listAll().length;
+			const timersCount = this.opts.repos.timers.listAll().length;
+			this.logger(
+				`[health] rss=${rssMb}MB heap=${heapMb}MB db=${dbKb}KB wal=${walKb}KB ws=${ws.state}(reconn=${ws.reconnectCount},buf=${ws.sendBufferLength},drop=${ws.droppedSendCount}) ${morphPart} friendsCache=${friendsCache} contexts=${contextsCount} timers=${timersCount}`,
+			);
+		} catch (err) {
+			this.logger(`[health] Failed to collect health metrics: ${String(err)}`);
 		}
 	}
 

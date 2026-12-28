@@ -245,3 +245,15 @@ test(
 		}
 	},
 );
+
+test('SudachiMorphService.getStats: 初期状態と破棄後の統計値を返す', () => {
+	const svc = new SudachiMorphService({ mode: 'resident' });
+	const stats = svc.getStats();
+	assert.equal(stats.mode, 'resident');
+	assert.equal(stats.residentAlive, false);
+	assert.equal(stats.interactiveQueueLength, 0);
+	assert.equal(stats.backgroundQueueLength, 0);
+	assert.equal(stats.restartCount, 0);
+	assert.equal(stats.unexpectedExitCount, 0);
+	svc.dispose();
+});

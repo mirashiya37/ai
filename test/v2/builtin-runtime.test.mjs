@@ -615,3 +615,73 @@ test('AiRuntime: チャット(chatUser 接続・再利用・read・fromUser 補�
 		await runtime.stop();
 	}
 });
+
+test('AiRuntime.logHealth: 1行のヘルスログにRSS・WS・morph・キャッシュ・DB件数を出力する', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	const repos = createRepositories(db);
+	const clock = new FakeJstClock(Date.parse('2026-12-22T10:00:00+09:00'));
+	const { factory } = createFakeWsFactory();
+	const stream = new MisskeyStream({ wsUrl: 'wss://example.test', token: 't', webSocketFactory: factory });
+	const client = new MisskeyClient({
+		apiUrl: 'https://example.test/api',
+		token: 't',
+		fetchFn: async () => new Response(JSON.stringify({}), { status: 200 }),
+	});
+	const logs = [];
+	const runtime = new AiRuntime({
+		account: { id: 'bot', name: '藍', username: 'ai', host: null },
+		version: '2.0.0-test',
+		config: createMinimalConfig(),
+		client,
+		stream,
+		db,
+		repos,
+		router: new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', sleepFn: async () => {} }),
+		scheduler: new Scheduler({ clock, kv: repos.kv, timers: repos.timers }),
+		clock,
+		mfm: createMfmService(),
+		morph: {
+			async tokenize() { return []; },
+			getStats() {
+				return {
+					mode: 'resident',
+					residentAlive: true,
+					interactiveQueueLength: 1,
+					backgroundQueueLength: 2,
+					restartCount: 3,
+					unexpectedExitCount: 4,
+				};
+			},
+		},
+		render: { fontFamily: 'sans-serif', createCanvas: () => { throw new Error('unused'); } },
+		llm: { generateContent: async () => ({ text: '', raw: {} }) },
+		emojiCatalog: { getCatalog: async () => ({ list: [], byLower: new Map(), fetchedAt: 0 }), refresh: async () => ({ list: [], byLower: new Map(), fetchedAt: 0 }) },
+		logger: (m) => logs.push(m),
+		healthLogIntervalMs: 0,
+	});
+	try {
+		repos.friends.upsert({
+			userId: 'u-health',
+			name: 'H',
+			love: 1,
+			reversiStrength: null,
+			married: false,
+			perModulesData: {},
+			userCache: {},
+			extra: {},
+			updatedAt: clock.nowMs(),
+		});
+		assert.equal(repos.friends.getCacheSize(), 1);
+
+		runtime.logHealth();
+		const healthLine = logs.find((l) => l.startsWith('[health] '));
+		assert.ok(healthLine);
+		assert.ok(healthLine.includes('rss='));
+		assert.ok(healthLine.includes('ws=idle(reconn=0,buf=0,drop=0)'));
+		assert.ok(healthLine.includes('morph=resident/up(q=1+2,restarts=3,exits=4)'));
+		assert.ok(healthLine.includes('friendsCache=1'));
+		assert.ok(healthLine.includes('contexts=0 timers=0'));
+	} finally {
+		await runtime.stop();
+	}
+});

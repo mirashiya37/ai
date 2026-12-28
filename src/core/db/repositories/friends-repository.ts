@@ -111,6 +111,10 @@ export class FriendsRepository {
 		return records;
 	}
 
+	getCacheSize(): number {
+		return this.cache.size;
+	}
+
 	delete(userId: string): boolean {
 		this.syncCacheVersion();
 		const res = this.db.prepare('DELETE FROM friends WHERE user_id = ?').run(userId);

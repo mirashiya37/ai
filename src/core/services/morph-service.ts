@@ -9,8 +9,18 @@ export interface MorphTokenizeOptions {
 	readonly chunkSize?: number | undefined;
 }
 
+export interface MorphAnalyzerStats {
+	readonly mode: 'resident' | 'oneshot';
+	readonly residentAlive: boolean;
+	readonly interactiveQueueLength: number;
+	readonly backgroundQueueLength: number;
+	readonly restartCount: number;
+	readonly unexpectedExitCount: number;
+}
+
 export interface MorphAnalyzer {
 	tokenize(texts: readonly string[], options?: MorphTokenizeOptions): Promise<MorphToken[][]>;
+	getStats?(): MorphAnalyzerStats;
 	dispose?(): void;
 }
 
@@ -108,6 +118,9 @@ export class SudachiMorphService implements MorphAnalyzer {
 	private readonly backgroundQueue: QueuedChunk[] = [];
 	private draining = false;
 	private disposed = false;
+	private hasSpawnedResident = false;
+	private restartCount = 0;
+	private unexpectedExitCount = 0;
 
 	constructor(options: SudachiMorphServiceOptions = {}) {
 		this.command = options.command ?? 'sudachipy';
@@ -242,10 +255,25 @@ export class SudachiMorphService implements MorphAnalyzer {
 		})();
 	}
 
+	getStats(): MorphAnalyzerStats {
+		return {
+			mode: this.mode,
+			residentAlive: this.child !== null && !this.child.killed && this.child.exitCode === null,
+			interactiveQueueLength: this.interactiveQueue.length,
+			backgroundQueueLength: this.backgroundQueue.length,
+			restartCount: this.restartCount,
+			unexpectedExitCount: this.unexpectedExitCount,
+		};
+	}
+
 	private ensureResidentChild(): ChildProcessWithoutNullStreams {
 		if (this.child && !this.child.killed && this.child.exitCode === null) {
 			return this.child;
 		}
+		if (this.hasSpawnedResident) {
+			this.restartCount++;
+		}
+		this.hasSpawnedResident = true;
 		this.stdoutRemainder = '';
 		const child = spawn(this.command, ['tokenize', '-m', 'C', '-a', '-s', this.dict], {
 			env: { ...process.env, PYTHONUNBUFFERED: '1' },
@@ -263,11 +291,19 @@ export class SudachiMorphService implements MorphAnalyzer {
 
 		child.on('error', (err) => {
 			if (this.child !== child) return;
+			if (!this.disposed) {
+				this.unexpectedExitCount++;
+				this.logger(`[morph] Resident Sudachi error: ${String(err)}`);
+			}
 			this.resetChild(err);
 		});
 
 		child.on('close', (code, signal) => {
 			if (this.child !== child) return;
+			if (!this.disposed) {
+				this.unexpectedExitCount++;
+				this.logger(`[morph] Resident Sudachi exited unexpectedly with ${signal ?? `code ${code}`}`);
+			}
 			this.resetChild(new Error(`${this.command} exited unexpectedly with ${signal ?? `code ${code}`}`));
 		});
 

@@ -16,6 +16,14 @@ export interface WebSocketLike {
 	on(event: 'pong', listener: () => void): unknown;
 }
 
+export interface MisskeyStreamStats {
+	readonly state: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed';
+	readonly reconnectCount: number;
+	readonly lastConnectedAt: number | null;
+	readonly sendBufferLength: number;
+	readonly droppedSendCount: number;
+}
+
 export interface MisskeyStreamOptions {
 	wsUrl: string;
 	token: string;
@@ -24,6 +32,7 @@ export interface MisskeyStreamOptions {
 	reconnectJitterRatio?: number | undefined;
 	heartbeatIntervalMs?: number | undefined;
 	heartbeatTimeoutMs?: number | undefined;
+	maxSendBufferSize?: number | undefined;
 	randomFn?: (() => number) | undefined;
 	webSocketFactory?: ((url: string) => WebSocketLike) | undefined;
 	logger?: LogFn | undefined;
@@ -93,6 +102,7 @@ export class MisskeyStream extends EventEmitter {
 	private readonly reconnectJitterRatio: number;
 	private readonly heartbeatIntervalMs: number;
 	private readonly heartbeatTimeoutMs: number;
+	private readonly maxSendBufferSize: number;
 	private readonly randomFn: () => number;
 	private readonly webSocketFactory: (url: string) => WebSocketLike;
 	private readonly logger: LogFn;
@@ -100,6 +110,10 @@ export class MisskeyStream extends EventEmitter {
 	private ws: WebSocketLike | null = null;
 	private state: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed' = 'idle';
 	private reconnectAttempt = 0;
+	private reconnectCount = 0;
+	private lastConnectedAt: number | null = null;
+	private droppedSendCount = 0;
+	private hasConnectedOnce = false;
 	private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 	private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 	private heartbeatTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
@@ -118,6 +132,7 @@ export class MisskeyStream extends EventEmitter {
 		this.reconnectJitterRatio = Math.min(1, Math.max(0, options.reconnectJitterRatio ?? 0.2));
 		this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 30_000;
 		this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 10_000;
+		this.maxSendBufferSize = Math.max(1, options.maxSendBufferSize ?? 100);
 		this.randomFn = options.randomFn ?? Math.random;
 		this.webSocketFactory = options.webSocketFactory ?? ((url) => new WebSocket(url));
 		this.logger = options.logger ?? (() => {});
@@ -222,6 +237,11 @@ export class MisskeyStream extends EventEmitter {
 			if (this.ws !== ws) return;
 			this.state = 'connected';
 			this.reconnectAttempt = 0;
+			if (this.hasConnectedOnce) {
+				this.reconnectCount++;
+			}
+			this.hasConnectedOnce = true;
+			this.lastConnectedAt = Date.now();
 			this.startHeartbeat(ws);
 			this.emit('_connected_');
 
@@ -360,11 +380,25 @@ export class MisskeyStream extends EventEmitter {
 		}
 	}
 
+	getStats(): MisskeyStreamStats {
+		return {
+			state: this.state,
+			reconnectCount: this.reconnectCount,
+			lastConnectedAt: this.lastConnectedAt,
+			sendBufferLength: this.sendBuffer.length,
+			droppedSendCount: this.droppedSendCount,
+		};
+	}
+
 	private sendChannelMessage(payload: unknown): void {
 		const serialized = JSON.stringify(payload);
 		if (this.state === 'connected' && this.ws && this.ws.readyState === WebSocket.OPEN) {
 			this.ws.send(serialized);
 		} else if (this.state !== 'closed') {
+			if (this.sendBuffer.length >= this.maxSendBufferSize) {
+				this.sendBuffer.shift();
+				this.droppedSendCount++;
+			}
 			this.sendBuffer.push(serialized);
 		}
 	}

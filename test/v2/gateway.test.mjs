@@ -269,3 +269,37 @@ test('MisskeyStream: ping/pong 死活監視で half-open 接続を切断再接�
 	assert.equal(staleSockets.length, 2);
 	staleStream.close();
 });
+
+test('MisskeyStream: 切断中の送信バッファ上限を超えると古いメッセージから破棄し getStats() に反映する', () => {
+	const sockets = [];
+	const stream = new MisskeyStream({
+		wsUrl: 'wss://example.test',
+		token: 't',
+		maxSendBufferSize: 2,
+		webSocketFactory: (url) => {
+			const ws = new FakeWebSocket(url);
+			sockets.push(ws);
+			return ws;
+		},
+	});
+	const ch = stream.connectToChannel('reversiGame', { gameId: 'g1' });
+	ch.send('put', { pos: 1 });
+	ch.send('put', { pos: 2 });
+	ch.send('put', { pos: 3 });
+
+	const statsBefore = stream.getStats();
+	assert.equal(statsBefore.sendBufferLength, 2);
+	assert.equal(statsBefore.droppedSendCount, 1);
+
+	stream.connect();
+	sockets[0].simulateOpen();
+
+	const chMsgs = sockets[0].sent.filter((m) => m.type === 'ch');
+	assert.deepEqual(
+		chMsgs.map((m) => m.body.body.pos),
+		[2, 3],
+	);
+	assert.equal(stream.getStats().sendBufferLength, 0);
+	assert.ok(stream.getStats().lastConnectedAt !== null);
+	stream.close();
+});
