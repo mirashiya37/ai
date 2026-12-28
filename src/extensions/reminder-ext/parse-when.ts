@@ -132,7 +132,8 @@ function resolve(h: Head, minutes: number, now: Date): Date | null {
 		const p = jstYmd(now);
 		const today = makeJstDate(p.y, p.m, p.d, hour, minute);
 		if (today && today.getTime() > now.getTime()) return today;
-		return makeJstDate(p.y, p.m, p.d + 1, hour, minute);
+		const t = jstYmd(addDays(now, 1));
+		return makeJstDate(t.y, t.m, t.d, hour, minute);
 	}
 
 	let day = h.day;

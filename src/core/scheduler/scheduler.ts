@@ -96,6 +96,7 @@ export class Scheduler {
 	private dailyInterval: ReturnType<typeof setInterval> | null = null;
 	private timerInterval: ReturnType<typeof setInterval> | null = null;
 	private started = false;
+	private stopping = false;
 
 	constructor(options: SchedulerOptions) {
 		this.clock = options.clock;
@@ -203,6 +204,7 @@ export class Scheduler {
 		const legacyDateKey = this.clock.legacyJstDateKey(now);
 
 		for (const job of this.dailyJobs.values()) {
+			if (this.stopping) break;
 			if (parts.hour !== job.hour) continue;
 			if (job.running) continue;
 			if (this.isDailyAlreadyDone(job, dateKey, legacyDateKey)) continue;
@@ -238,6 +240,7 @@ export class Scheduler {
 		const now = this.clock.nowMs();
 		const due = this.timers.listDue(now);
 		for (const timer of due) {
+			if (this.stopping) break;
 			let payload: unknown = timer.payload;
 			let skipIfExpiredMs: number | undefined;
 			if (isTimerEnvelope(timer.payload)) {
@@ -301,6 +304,7 @@ export class Scheduler {
 	start(): void {
 		if (this.started) return;
 		this.started = true;
+		this.stopping = false;
 
 		void this.tickDailyJobs();
 		this.dailyInterval = setInterval(() => {
@@ -326,6 +330,7 @@ export class Scheduler {
 
 	stop(timeoutMs = 0): Promise<void> {
 		this.started = false;
+		this.stopping = true;
 		if (this.dailyInterval) {
 			clearInterval(this.dailyInterval);
 			this.dailyInterval = null;

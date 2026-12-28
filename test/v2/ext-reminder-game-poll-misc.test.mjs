@@ -75,6 +75,12 @@ test('reminder-ext/parse-when: 日本語日時パース・JST固定(TZ非依存)
 	const nextDay = parseWhen('8時 ゴミ出し', now);
 	assert.equal(nextDay?.at.toISOString(), '2026-06-10T23:00:00.000Z');
 
+	// 月末・年末の時刻のみ指定が翌月1日・翌年1月1日へ繰り上がる
+	const monthEnd = new Date('2026-06-30T01:00:00.000Z'); // 2026-06-30 10:00 JST
+	assert.equal(parseWhen('9時 月末テスト', monthEnd)?.at.toISOString(), '2026-07-01T00:00:00.000Z');
+	const yearEnd = new Date('2026-12-31T01:00:00.000Z'); // 2026-12-31 10:00 JST
+	assert.equal(parseWhen('9時 年末テスト', yearEnd)?.at.toISOString(), '2027-01-01T00:00:00.000Z');
+
 	// 境界でない「明日の準備」は日時として読まない
 	assert.equal(parseWhen('明日の準備', now), null);
 

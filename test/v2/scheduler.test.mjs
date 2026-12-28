@@ -251,6 +251,28 @@ test('Scheduler.stop: 実行中ジョブの完了と KV 記録を待機し、タ
 		assert.ok(logs.some((l) => l.includes('Stop drain timed out')));
 		releaseHung();
 		await hungTick;
+
+		// stop() 後は期限到来の2件目タイマーを開始しない
+		const fired = [];
+		const scheduler3 = new Scheduler({ clock, kv, timers, logger: (m) => logs.push(m) });
+		let releaseFirstTimer;
+		let firstTimerStarted = false;
+		scheduler3.registerTimeoutCallback('seq', async (p) => {
+			fired.push(p.id);
+			if (p.id === 1) {
+				firstTimerStarted = true;
+				await new Promise((r) => { releaseFirstTimer = r; });
+			}
+		});
+		timers.upsert({ id: 't1', module: 'seq', fireAt: clock.nowMs() - 10, payload: { id: 1 }, createdAt: 0 });
+		timers.upsert({ id: 't2', module: 'seq', fireAt: clock.nowMs() - 5, payload: { id: 2 }, createdAt: 0 });
+		const tTick = scheduler3.tickTimers();
+		while (!firstTimerStarted) await new Promise((r) => setTimeout(r, 5));
+		const tStop = scheduler3.stop(500);
+		releaseFirstTimer();
+		await Promise.all([tTick, tStop]);
+		assert.deepEqual(fired, [1]);
+		assert.equal(timers.listAll().length, 1);
 	} finally {
 		db.close();
 	}

@@ -222,7 +222,7 @@ export class AiRuntime {
 
 	/**
 	 * 冪等なグレースフルシャットダウン。
-	 * 順: ①受付停止 + scheduler.stop() → ②進行中ハンドラのドレイン待機(最大10秒)
+	 * 順: ①受付停止 → ②進行中ハンドラ・実行中スケジューラジョブの並行ドレイン待機(drainTimeoutMs 上限)
 	 *   → ③onStop フック実行・chatUser 破棄 → ④stream.close() → ⑤morph.dispose() → ⑥db.close()
 	 */
 	async stop(): Promise<void> {
