@@ -57,28 +57,92 @@ function createFakeWsFactory() {
 	return { factory, sockets };
 }
 
-test('reminder-ext/parse-when: 日本語日時パース・年またぎ・境界チェック', () => {
+test('reminder-ext/parse-when: 日本語日時パース・JST固定(TZ非依存)・年またぎ・境界チェック', () => {
+	// 2026-06-10 10:00:00 JST = 2026-06-10 01:00:00 UTC
 	const now = new Date('2026-06-10T10:00:00+09:00');
 
 	const rel = parseWhen('30分後 洗濯物', now);
 	assert.equal(rel?.rest, '洗濯物');
-	assert.equal(rel?.at.getTime(), now.getTime() + 30 * 60 * 1000);
+	assert.equal(rel?.at.toISOString(), '2026-06-10T01:30:00.000Z');
 
 	const tmr = parseWhen('明日9時半 会議', now);
 	assert.equal(tmr?.rest, '会議');
-	assert.equal(tmr?.at.getHours(), 9);
-	assert.equal(tmr?.at.getMinutes(), 30);
+	// 2026-06-11 09:30:00 JST = 2026-06-11 00:30:00 UTC
+	assert.equal(tmr?.at.toISOString(), '2026-06-11T00:30:00.000Z');
+
+	// 時刻のみ指定: 当日未来 -> 当日 JST、当日過去 -> 翌日 JST
+	const laterToday = parseWhen('15時 おやつ', now);
+	assert.equal(laterToday?.at.toISOString(), '2026-06-10T06:00:00.000Z');
+	const nextDay = parseWhen('8時 ゴミ出し', now);
+	assert.equal(nextDay?.at.toISOString(), '2026-06-10T23:00:00.000Z');
 
 	// 境界でない「明日の準備」は日時として読まない
 	assert.equal(parseWhen('明日の準備', now), null);
 
-	// 年またぎ: 6/10 時点で 1/5 は来年
+	// 不正日付は null
+	assert.equal(parseWhen('2/30 テスト', now), null);
+
+	// 年またぎ: 6/10 時点で 1/5 は来年 2027-01-05 09:00:00 JST = 2027-01-05 00:00:00 UTC
 	const nextYear = parseWhen('1/5 仕事始め', now);
-	assert.equal(nextYear?.at.getFullYear(), 2027);
+	assert.equal(nextYear?.at.toISOString(), '2027-01-05T00:00:00.000Z');
 
 	assert.equal(checkWhen(new Date(now.getTime() + 30_000), now), 'past');
 	assert.equal(checkWhen(new Date(now.getTime() + 400 * 86400_000), now), 'far');
 	assert.equal(checkWhen(new Date(now.getTime() + 3600_000), now), 'ok');
+});
+
+test('reminder-ext: 相手(friend)不在時に孤立リマインダが自動削除される', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const repos = createRepositories(db);
+		const clock = new FakeJstClock(Date.parse('2026-06-10T10:00:00+09:00'));
+		const logs = [];
+		const { reminderPolicy } = createReminderExtension({ rng: () => 0.9 });
+
+		repos.reminders.upsert({
+			id: 'orphan-1',
+			userId: 'ghost-user',
+			noteId: 'orphan-1',
+			isChat: false,
+			quoteId: null,
+			thing: '確認',
+			notifyAt: clock.nowMs(),
+			times: 0,
+			createdAt: clock.nowMs(),
+			extra: { scheduled: true },
+		});
+		repos.contexts.upsert({
+			id: 'ctx-orphan-1',
+			module: 'reminder',
+			key: 'orphan-1',
+			isChat: false,
+			noteId: 'orphan-1',
+			userId: null,
+			data: { id: 'orphan-1' },
+			expiresAt: null,
+			createdAt: clock.nowMs(),
+		});
+
+		const handled = await reminderPolicy.onRemindTick('orphan-1', {
+			clock,
+			repos,
+			lookupFriend: () => undefined,
+			unsubscribeReply: (mod, key) => repos.contexts.deleteByModuleAndKey(mod, key),
+			scheduleTimer: () => {},
+			post: async () => ({}),
+			sendChat: async () => ({}),
+			log: (_tag, msg) => logs.push(msg),
+			mfm: createMfmService(),
+			serifs: {},
+		});
+
+		assert.equal(handled, true);
+		assert.equal(repos.reminders.getById('orphan-1'), undefined);
+		assert.equal(repos.contexts.findByNoteId('orphan-1'), undefined);
+		assert.ok(logs.some((l) => l.includes('orphan-1')));
+	} finally {
+		db.close();
+	}
 });
 
 test('reminder-ext: 日時指定1回通知・24h4段階催促・61回目忘却・400削除', async () => {

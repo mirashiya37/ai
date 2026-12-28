@@ -143,7 +143,12 @@ export function createReminderModule(): AiModule<BuiltinModuleContext> {
 					ctx.repos.reminders.upsert(remind);
 
 					const friend = ctx.lookupFriend(remind.userId);
-					if (!friend) return;
+					if (!friend) {
+						ctx.log('reminder', `Friend ${remind.userId} not found for reminder ${remind.id}; removing orphan reminder`);
+						ctx.unsubscribeReply('reminder', remind.id);
+						ctx.repos.reminders.delete(remind.id);
+						return;
+					}
 
 					let replyNote: Note | undefined;
 					if (remind.isChat) {

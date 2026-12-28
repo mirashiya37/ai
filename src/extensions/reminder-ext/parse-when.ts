@@ -4,6 +4,7 @@ export interface When {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DEFAULT_HOUR = 9;
 const MIN_AHEAD = 60 * 1000;
 const MAX_AHEAD = 365 * DAY;
@@ -14,13 +15,34 @@ const normalize = (s: string) =>
 		.replace(/：/g, ':')
 		.replace(/[／]/g, '/');
 
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const addDays = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+function jstYmd(d: Date): { y: number; m: number; d: number } {
+	const shifted = new Date(d.getTime() + JST_OFFSET_MS);
+	return {
+		y: shifted.getUTCFullYear(),
+		m: shifted.getUTCMonth() + 1,
+		d: shifted.getUTCDate(),
+	};
+}
+
+function makeJstDate(y: number, m: number, d: number, hour = 0, minute = 0): Date | null {
+	const date = new Date(Date.UTC(y, m - 1, d, hour, minute) - JST_OFFSET_MS);
+	const back = jstYmd(date);
+	if (back.y !== y || back.m !== m || back.d !== d) return null;
+	return date;
+}
+
+const startOfDay = (d: Date): Date => {
+	const p = jstYmd(d);
+	return new Date(Date.UTC(p.y, p.m - 1, p.d) - JST_OFFSET_MS);
+};
+
+const addDays = (d: Date, days: number): Date => {
+	const p = jstYmd(d);
+	return new Date(Date.UTC(p.y, p.m - 1, p.d + days) - JST_OFFSET_MS);
+};
 
 function ymd(y: number, m: number, d: number): Date | null {
-	const date = new Date(y, m - 1, d);
-	if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return null;
-	return date;
+	return makeJstDate(y, m, d, 0, 0);
 }
 
 const DAY_WORDS: readonly (readonly [RegExp, number])[] = [
@@ -73,7 +95,7 @@ function parseDate(s: string, now: Date): Head | null {
 
 	m = s.match(/^(\d{1,2})[\/月](\d{1,2})日?/);
 	if (m) {
-		const day = ymd(now.getFullYear(), parseInt(m[1]!, 10), parseInt(m[2]!, 10));
+		const day = ymd(jstYmd(now).y, parseInt(m[1]!, 10), parseInt(m[2]!, 10));
 		return day ? { len: m[0].length, day, exact: null, yearless: true } : null;
 	}
 
@@ -107,19 +129,21 @@ function resolve(h: Head, minutes: number, now: Date): Date | null {
 	const minute = minutes < 0 ? 0 : minutes % 60;
 
 	if (h.day == null) {
-		const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute);
-		return today.getTime() > now.getTime()
-			? today
-			: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, hour, minute);
+		const p = jstYmd(now);
+		const today = makeJstDate(p.y, p.m, p.d, hour, minute);
+		if (today && today.getTime() > now.getTime()) return today;
+		return makeJstDate(p.y, p.m, p.d + 1, hour, minute);
 	}
 
 	let day = h.day;
 	if (h.yearless && day.getTime() < startOfDay(now).getTime()) {
-		const next = ymd(day.getFullYear() + 1, day.getMonth() + 1, day.getDate());
+		const p = jstYmd(day);
+		const next = ymd(p.y + 1, p.m, p.d);
 		if (next == null) return null;
 		day = next;
 	}
-	return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute);
+	const dp = jstYmd(day);
+	return makeJstDate(dp.y, dp.m, dp.d, hour, minute);
 }
 
 /**

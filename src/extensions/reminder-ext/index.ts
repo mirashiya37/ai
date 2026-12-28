@@ -99,7 +99,12 @@ export function createReminderExtension(options: ReminderExtensionOptions = {}):
 			ctx.repos.reminders.upsert(remind);
 
 			const friend = ctx.lookupFriend(remind.userId);
-			if (!friend) return true;
+			if (!friend) {
+				ctx.log('reminder', `Friend ${remind.userId} not found for reminder ${remind.id}; removing orphan reminder`);
+				ctx.unsubscribeReply('reminder', remind.id);
+				ctx.repos.reminders.delete(remind.id);
+				return true;
+			}
 
 			const handleScheduledTransientFailure = (): void => {
 				const prevRetries = typeof remind.extra?.retryCount === 'number' ? remind.extra.retryCount : 0;
