@@ -8,6 +8,7 @@ import {
 	CORE_ENV_MAP,
 	coreConfigBaseSchema,
 	loadMergedConfig,
+	resolvePromptFromFile,
 } from '../../built/core/index.js';
 import { loadV2Config, V2_ENV_MAP } from '../../built/config.js';
 
@@ -295,4 +296,42 @@ test('.env.example: V2_ENV_MAP の全キーを漏れなく網羅している', (
 	);
 	const expectedKeys = new Set(Object.keys(V2_ENV_MAP));
 	assert.deepEqual(keysInFile, expectedKeys);
+});
+
+test('resolvePromptFromFile: BOM除去・空ファイル・ディレクトリ・非文字列・maxBytes境界を検証する', () => {
+	const dir = makeTempDir();
+	try {
+		const bomPath = path.join(dir, 'bom.txt');
+		fs.writeFileSync(bomPath, '\uFEFFプロンプト本文\n', 'utf-8');
+		assert.equal(resolvePromptFromFile(bomPath, 'fallback', { logger: () => {} }), 'プロンプト本文');
+
+		const emptyPath = path.join(dir, 'empty.txt');
+		fs.writeFileSync(emptyPath, '  \n\t\r\n ', 'utf-8');
+		const emptyLogs = [];
+		assert.equal(resolvePromptFromFile(emptyPath, 'fallback', { logger: (m) => emptyLogs.push(m) }), 'fallback');
+		assert.ok(emptyLogs.some((m) => m.includes('empty')));
+
+		const dirLogs = [];
+		assert.equal(resolvePromptFromFile(dir, 'fallback', { logger: (m) => dirLogs.push(m) }), 'fallback');
+		assert.ok(dirLogs.some((m) => m.includes('Failed to read')));
+
+		const nonStrLogs = [];
+		assert.equal(resolvePromptFromFile(123, 'fallback', { logger: (m) => nonStrLogs.push(m) }), 'fallback');
+		assert.ok(nonStrLogs.some((m) => m.includes('not a string')));
+
+		const exactPath = path.join(dir, 'exact.txt');
+		fs.writeFileSync(exactPath, 'abcdefghij', 'utf-8'); // 10 bytes
+		assert.equal(resolvePromptFromFile(exactPath, 'fallback', { maxBytes: 10, logger: () => {} }), 'abcdefghij');
+
+		const overPath = path.join(dir, 'over.txt');
+		fs.writeFileSync(overPath, 'abcdefghijk', 'utf-8'); // 11 bytes
+		const overLogs = [];
+		assert.equal(
+			resolvePromptFromFile(overPath, 'fallback', { maxBytes: 10, logger: (m) => overLogs.push(m) }),
+			'fallback',
+		);
+		assert.ok(overLogs.some((m) => m.includes('exceeds 10 bytes')));
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });
