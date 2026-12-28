@@ -187,9 +187,11 @@ test('CustomEmojiCatalogService: 30分キャッシュ・失敗時1分リトラ�
 	assert.equal(built.byLower.get('a').name, 'A');
 });
 
+const requireRealSudachi = process.env.AI_REQUIRE_SUDACHI === 'true';
+
 test(
 	'SudachiMorphService(resident): 実 sudachipy で連続バッチ・16KB超大容量・空文字入力の EOS 一致を検証する',
-	{ skip: !hasRealSudachi() ? 'sudachipy が PATH にないためスキップ' : false },
+	{ skip: !requireRealSudachi && !hasRealSudachi() ? 'sudachipy が PATH にないためスキップ' : false },
 	async () => {
 		const svc = new SudachiMorphService({ mode: 'resident', timeoutMs: 30_000 });
 		try {
