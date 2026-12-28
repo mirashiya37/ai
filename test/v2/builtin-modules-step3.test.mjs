@@ -81,6 +81,7 @@ function createHarness(options = {}) {
 	const router = new EventRouter({
 		contexts: repos.contexts,
 		selfUserId: 'bot',
+		clock,
 		onReact: async (noteId, reaction) => {
 			await client.api('notes/reactions/create', { noteId, reaction });
 		},
@@ -260,18 +261,63 @@ test('guessing-game: 開始 -> 非数字 -> 大きい/小さい/Again -> 正解�
 		assert.equal(wins[0].userId, 'u1');
 
 		// チャット数当てコンテキストには 30 分 TTL と分離された key が付く
-		h.emitChannel('main', 'newChatMessage', {
-			id: 'ch-g0',
-			createdAt: '',
-			fromUserId: 'u1',
-			fromUser: { id: 'u1', name: 'Alice', username: 'alice', host: null },
-			text: '数当て',
-		});
-		await new Promise((r) => setTimeout(r, 25));
+		const emitChat = async (id, text) => {
+			h.emitChannel('main', 'newChatMessage', {
+				id,
+				createdAt: '',
+				fromUserId: 'u1',
+				fromUser: { id: 'u1', name: 'Alice', username: 'alice', host: null },
+				text,
+			});
+			await new Promise((r) => setTimeout(r, 25));
+		};
+		await emitChat('ch-g0', '数当て');
 		const chatCtx = h.repos.contexts.findByChatUser('u1');
 		assert.ok(chatCtx);
 		assert.ok(chatCtx.key?.startsWith('chat:u1:'));
 		assert.equal(chatCtx.expiresAt, chatCtx.createdAt + 30 * 60 * 1000);
+
+		// 推測のたびに TTL が 30 分延長される
+		h.clock.advanceMs(10 * 60 * 1000);
+		await emitChat('ch-g1', '10');
+		const extendedCtx = h.repos.contexts.findByChatUser('u1');
+		assert.ok(extendedCtx);
+		assert.equal(extendedCtx.expiresAt, h.clock.nowMs() + 30 * 60 * 1000);
+
+		// 30 分経過後はコンテキストが失効し、数字発言がゲームに吸われない
+		const chatCountBeforeExpiry = h.apiCalls.filter((c) => c.endpoint === 'chat/messages/create-to-user').length;
+		h.clock.advanceMs(30 * 60 * 1000 + 1);
+		await emitChat('ch-g2', '42');
+		assert.equal(h.repos.contexts.findByChatUser('u1'), undefined);
+		assert.equal(
+			h.apiCalls.filter((c) => c.endpoint === 'chat/messages/create-to-user').length,
+			chatCountBeforeExpiry,
+		);
+
+		// sessionId 指定で見つからないとき、別の active セッションへフォールバックしない
+		const straySessionId = 'stray-active-session';
+		h.repos.gameSessions.upsert({
+			id: straySessionId,
+			gameType: 'guessing',
+			status: 'active',
+			data: { userId: 'u1', secret: 42, tries: [], isEnded: false, startedAt: h.clock.nowMs(), endedAt: null },
+			createdAt: h.clock.nowMs(),
+			updatedAt: h.clock.nowMs(),
+		});
+		h.repos.contexts.upsert({
+			id: 'ctx-missing-session',
+			isChat: true,
+			noteId: null,
+			userId: 'u1',
+			module: 'guessing-game',
+			key: 'chat:u1:missing',
+			data: { sessionId: 'missing-session' },
+			expiresAt: h.clock.nowMs() + 30 * 60 * 1000,
+			createdAt: h.clock.nowMs(),
+		});
+		await emitChat('ch-g3', '42');
+		assert.equal(h.repos.gameSessions.listByType('guessing', 'active').some((s) => s.id === straySessionId), true);
+		assert.equal(h.repos.contexts.findByChatUser('u1'), undefined);
 	} finally {
 		await h.runtime.stop();
 	}

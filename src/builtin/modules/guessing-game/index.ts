@@ -36,8 +36,7 @@ export function createGuessingGameModule(
 			const findActiveSession = (userId: string, sessionId?: string) => {
 				const active = ctx.repos.gameSessions.listByType('guessing', 'active');
 				if (sessionId) {
-					const byId = active.find((s) => s.id === sessionId);
-					if (byId) return byId;
+					return active.find((s) => s.id === sessionId);
 				}
 				return active.find((s) => (s.data as Partial<GuessingSessionData>).userId === userId);
 			};
@@ -98,7 +97,7 @@ export function createGuessingGameModule(
 					const record = findActiveSession(msg.userId, ctxData?.sessionId);
 					if (!record) {
 						ctx.unsubscribeReply('guessing-game', key);
-						return undefined;
+						return msg.isChat ? false : undefined;
 					}
 
 					const exist = record.data as GuessingSessionData;
