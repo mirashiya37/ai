@@ -1,17 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import {
 	createRepositories,
-	exportToLegacy,
 	FakeJstClock,
 	openDatabase,
 	Scheduler,
 } from '../../built/core/index.js';
 import { V2_DAILY_SCHEDULES, V2_INTERVAL_SCHEDULES } from '../../built/schedule.js';
-
-const require = createRequire(import.meta.url);
-const Loki = require('lokijs');
 
 test('Scheduler: 日次ジョブは指定 JST 時間帯のみ実行し、旧日付キーでも切替当日の重複投稿を防ぐ', async () => {
 	const db = openDatabase({ filePath: ':memory:' });
@@ -169,7 +164,7 @@ test('Scheduler: 10月12日(新形式 2026-10-12)の実行記録が11月12日(�
 	}
 });
 
-test('Scheduler: 永続タイマーを exportToLegacy すると __v2Timer がアンラップされ生 data になる & 未登録コールバックは保持される', async () => {
+test('Scheduler: 未登録コールバックの永続タイマーは保持され、登録後に発火する', async () => {
 	const db = openDatabase({ filePath: ':memory:' });
 	try {
 		const { kv, timers } = createRepositories(db);
@@ -177,14 +172,6 @@ test('Scheduler: 永続タイマーを exportToLegacy すると __v2Timer がア
 		const scheduler = new Scheduler({ clock, kv, timers });
 
 		scheduler.schedulePersistentTimer('poll', 5_000, { noteId: 'poll-1', kind: 'remind5m' }, { skipIfExpiredMs: 2_000 });
-
-		// 書き戻した memory.json を実 lokijs で読むと生の data になっている
-		const exported = exportToLegacy(db);
-		const reloaded = new Loki('check.json');
-		reloaded.loadJSON(exported.memoryJson);
-		const exportedTimers = reloaded.getCollection('timers').data;
-		assert.equal(exportedTimers.length, 1);
-		assert.deepEqual(exportedTimers[0].data, { noteId: 'poll-1', kind: 'remind5m' });
 
 		// コールバック未登録のまま期限を迎えてもタイマーは消えない
 		clock.advanceMs(5_500);

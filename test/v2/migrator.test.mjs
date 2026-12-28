@@ -1,121 +1,111 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import {
 	createRepositories,
-	exportToLegacy,
 	LegacyMigrationAlreadyRanError,
 	migrateFromLegacy,
 	openDatabase,
 } from '../../built/core/index.js';
 
-const require = createRequire(import.meta.url);
-const Loki = require('lokijs');
+function makeLegacyMemoryJson(collections) {
+	return JSON.stringify({
+		collections: Object.entries(collections).map(([name, data]) => ({
+			name,
+			data: Array.isArray(data) ? data : [data],
+		})),
+	});
+}
 
 function buildFullLegacyMemoryJson() {
-	const lokiDb = new Loki('memory.json');
-	lokiDb.addCollection('meta', {}).insert({ lastWakingAt: 1700000000000 });
-	lokiDb.addCollection('contexts', { indices: ['key'] }).insert([
-		{ isChat: true, userId: 'u1', module: 'talk', key: 'nickname', data: { step: 2 } },
-		{ isChat: false, noteId: 'note-1', module: 'aichat', key: 'note-1' },
-	]);
-	lokiDb.addCollection('timers', { indices: ['module'] }).insert({
-		id: 'timer-1',
-		module: 'poll',
-		insertedAt: 1700000001000,
-		delay: 600000,
-		data: { kind: 'remind5m', noteId: 'poll-1' },
-	});
-	lokiDb.addCollection('friends', { indices: ['userId'] }).insert({
-		userId: 'u1',
-		name: '太郎',
-		love: 12.5,
-		reversiStrength: 4,
-		married: true,
-		lastLoveIncrementedAt: '2026-12-20',
-		todayLoveIncrements: 2,
-		transferCode: 'abc-123',
-		perModulesData: { kazutori: { lastWonAt: '2026-12-20' } },
-		user: { id: 'u1', username: 'taro', host: null },
-	});
-	lokiDb.addCollection('moduleData', { indices: ['module'] }).insert([
-		{ module: 'keyword', data: { ignored: ['NG語', 'SpamWord'] } },
-		{ module: 'chart', data: { lastPosted: '2026-11-20' } },
-	]);
-	lokiDb.addCollection('reminds', { indices: ['userId', 'id'] }).insert([
-		{ id: 'rem-1', userId: 'u1', isChat: false, thing: '課題', times: 3, createdAt: 1700000002000 },
-		{
-			id: 'rem-2',
-			userId: 'u1',
-			isChat: true,
-			thing: '歯医者',
-			notifyAt: 1700090000000,
-			times: 0,
-			createdAt: 1700000003000,
-		},
-	]);
-	lokiDb.addCollection('guessingGame', { indices: ['userId'] }).insert({
-		userId: 'u1',
-		secret: 42,
-		tries: [10, 50],
-		isEnded: false,
-		startedAt: 1700000004000,
-	});
-	lokiDb.addCollection('kazutori', {}).insert([
-		{ postId: 'kz-1', votes: [], isEnded: false, reminded5m: true, startedAt: 1700000005000 },
-		{ votes: [], isEnded: true, startedAt: 1700000006000 },
-	]);
-	lokiDb.addCollection('aichatHist', { indices: ['postId'] }).insert([
-		{
-			postId: 'ai-1',
-			createdAt: 1700000007000,
-			type: 'gemini',
-			fromMention: true,
-			api: 'gemini-3.5-flash-lite',
-			grounding: false,
-			history: [{ role: 'user', content: 'こんにちは' }],
-		},
-		{
-			postId: 'ai-2',
-			createdAt: 1700000008000,
-			type: 'gemini',
-			fromMention: false,
-		},
-	]);
-	lokiDb.addCollection('_keyword_learnedKeywords', { indices: ['userId'] }).insert([
-		{ keyword: 'ずんだもん', learnedAt: 1700000010000, kind: 'proper', refreshedAt: 1700050000000 },
-		{ keyword: '武勇伝', learnedAt: 1700000011000, kind: 'common' },
-	]);
-	lokiDb.addCollection('_keyword_learnedAdjectives', {}).insert([
-		// 現行実データと同じ { keyword, learnedAt } のみ
-		{ keyword: '美味しい', learnedAt: 1700000012000 },
-		{ keyword: 'シュールな', learnedAt: 1700000013000 },
-	]);
-	lokiDb.addCollection('lastEmoji', { indices: ['id'] }).insert({
-		id: 'emoji-999',
-		updatedAt: 1700000014000,
-	});
-	// 旧 _keyword_trend が残っていても trend.json がある場合は無視されることを検証する
-	lokiDb.addCollection('_keyword_trend', {}).insert({
-		counts: { oldword: 99 },
-		variants: { oldword: 'OldWord' },
-	});
-
-	return lokiDb.serialize();
-}
-
-function stripMeta(docs) {
-	return docs.map((d) => {
-		const copy = {};
-		for (const [k, v] of Object.entries(d)) {
-			if (k === '$loki' || k === 'meta') continue;
-			copy[k] = v;
-		}
-		return copy;
+	return makeLegacyMemoryJson({
+		meta: [{ lastWakingAt: 1700000000000 }],
+		contexts: [
+			{ isChat: true, userId: 'u1', module: 'talk', key: 'nickname', data: { step: 2 } },
+			{ isChat: false, noteId: 'note-1', module: 'aichat', key: 'note-1' },
+		],
+		timers: [
+			{
+				id: 'timer-1',
+				module: 'poll',
+				insertedAt: 1700000001000,
+				delay: 600000,
+				data: { kind: 'remind5m', noteId: 'poll-1' },
+			},
+		],
+		friends: [
+			{
+				userId: 'u1',
+				name: '太郎',
+				love: 12.5,
+				reversiStrength: 4,
+				married: true,
+				lastLoveIncrementedAt: '2026-12-20',
+				todayLoveIncrements: 2,
+				transferCode: 'abc-123',
+				perModulesData: { kazutori: { lastWonAt: '2026-12-20' } },
+				user: { id: 'u1', username: 'taro', host: null },
+			},
+		],
+		moduleData: [
+			{ module: 'keyword', data: { ignored: ['NG語', 'SpamWord'] } },
+			{ module: 'chart', data: { lastPosted: '2026-11-20' } },
+		],
+		reminds: [
+			{ id: 'rem-1', userId: 'u1', isChat: false, thing: '課題', times: 3, createdAt: 1700000002000 },
+			{
+				id: 'rem-2',
+				userId: 'u1',
+				isChat: true,
+				thing: '歯医者',
+				notifyAt: 1700090000000,
+				times: 0,
+				createdAt: 1700000003000,
+			},
+		],
+		guessingGame: [
+			{
+				userId: 'u1',
+				secret: 42,
+				tries: [10, 50],
+				isEnded: false,
+				startedAt: 1700000004000,
+			},
+		],
+		kazutori: [
+			{ postId: 'kz-1', votes: [], isEnded: false, reminded5m: true, startedAt: 1700000005000 },
+			{ votes: [], isEnded: true, startedAt: 1700000006000 },
+		],
+		aichatHist: [
+			{
+				postId: 'ai-1',
+				createdAt: 1700000007000,
+				type: 'gemini',
+				fromMention: true,
+				api: 'gemini-3.5-flash-lite',
+				grounding: false,
+				history: [{ role: 'user', content: 'こんにちは' }],
+			},
+			{
+				postId: 'ai-2',
+				createdAt: 1700000008000,
+				type: 'gemini',
+				fromMention: false,
+			},
+		],
+		_keyword_learnedKeywords: [
+			{ keyword: 'ずんだもん', learnedAt: 1700000010000, kind: 'proper', refreshedAt: 1700050000000 },
+			{ keyword: '武勇伝', learnedAt: 1700000011000, kind: 'common' },
+		],
+		_keyword_learnedAdjectives: [
+			{ keyword: '美味しい', learnedAt: 1700000012000 },
+			{ keyword: 'シュールな', learnedAt: 1700000013000 },
+		],
+		lastEmoji: [{ id: 'emoji-999', updatedAt: 1700000014000 }],
+		_keyword_trend: [{ counts: { oldword: 99 }, variants: { oldword: 'OldWord' } }],
 	});
 }
 
-test('migrateFromLegacy & exportToLegacy: 全13コレクション + trend.json を往復し実 lokijs で読める', () => {
+test('migrateFromLegacy: 全13コレクション + trend.json を SQLite へ完全に取り込める', () => {
 	const memoryJson = buildFullLegacyMemoryJson();
 	const trendDoc = {
 		counts: { youtube: 5, ラーメン: 3 },
@@ -138,69 +128,48 @@ test('migrateFromLegacy & exportToLegacy: 全13コレクション + trend.json �
 		assert.equal(report.skipped.length, 0);
 		assert.equal(report.counts.learned_adjectives, 2);
 
-		// trend.json 優先のため旧 _keyword_trend の oldword は合算されない
 		const repos = createRepositories(db);
 		assert.equal(
 			repos.trend.listByPeriod('daily').some((b) => b.normalizedKey === 'oldword'),
 			false,
 		);
-
-		// SQLite -> Legacy JSON 書き戻し
-		const exported = exportToLegacy(db);
-
-		// 実 lokijs インスタンスで loadJSON() できること
-		const reloaded = new Loki('reloaded.json');
-		reloaded.loadJSON(exported.memoryJson);
-
-		assert.deepEqual(stripMeta(reloaded.getCollection('meta').data), [{ lastWakingAt: 1700000000000 }]);
-		assert.deepEqual(stripMeta(reloaded.getCollection('lastEmoji').data), [
-			{ id: 'emoji-999', updatedAt: 1700000014000 },
-		]);
-		assert.deepEqual(stripMeta(reloaded.getCollection('_keyword_learnedAdjectives').data), [
-			{ keyword: '美味しい', learnedAt: 1700000012000 },
-			{ keyword: 'シュールな', learnedAt: 1700000013000 },
-		]);
-		assert.deepEqual(stripMeta(reloaded.getCollection('_keyword_learnedKeywords').data), [
-			{ keyword: 'ずんだもん', learnedAt: 1700000010000, kind: 'proper', refreshedAt: 1700050000000 },
-			{ keyword: '武勇伝', learnedAt: 1700000011000, kind: 'common' },
-		]);
-
-		const friends = stripMeta(reloaded.getCollection('friends').data);
-		assert.equal(friends.length, 1);
-		assert.equal(friends[0].transferCode, 'abc-123');
-		assert.equal(friends[0].married, true);
-		assert.equal(friends[0].lastLoveIncrementedAt, '2026-12-20');
-
-		const keywordMod = stripMeta(reloaded.getCollection('moduleData').data).find((m) => m.module === 'keyword');
-		assert.deepEqual(keywordMod.data.ignored, ['NG語', 'SpamWord']);
-
-		assert.equal(reloaded.getCollection('contexts').data.length, 2);
-		assert.equal(reloaded.getCollection('guessingGame').data.length, 1);
-		assert.equal(reloaded.getCollection('kazutori').data.length, 2);
-		assert.equal(reloaded.getCollection('reminds').data.length, 2);
-		assert.equal(reloaded.getCollection('timers').data.length, 1);
-		assert.equal(reloaded.getCollection('aichatHist').data.length, 2);
-		assert.equal(reloaded.getCollection('_keyword_trend').data.length, 0);
-
-		// trend.json の往復同値性
-		assert.deepEqual(JSON.parse(exported.trendJson), trendDoc);
+		assert.deepEqual(repos.kv.get('meta', 'root'), { lastWakingAt: 1700000000000 });
+		assert.deepEqual(repos.kv.get('lastEmoji', 'root'), { id: 'emoji-999', updatedAt: 1700000014000 });
+		assert.equal(repos.keywords.listAllAdjectives().length, 2);
+		assert.equal(repos.keywords.listAllKeywords().length, 2);
+		assert.equal(repos.friends.getByUserId('u1')?.married, true);
+		assert.equal(repos.friends.getByUserId('u1')?.extra?.transferCode, 'abc-123');
+		assert.deepEqual(
+			repos.keywords.listAllIgnored().map((r) => r.rawWord),
+			['NG語', 'SpamWord'],
+		);
+		assert.equal(repos.contexts.listAll().length, 2);
+		assert.equal(repos.gameSessions.listByType('guessing').length, 1);
+		assert.equal(repos.gameSessions.listByType('kazutori').length, 2);
+		assert.equal(repos.reminders.listAll().length, 2);
+		assert.equal(repos.timers.listAll().length, 1);
+		assert.equal(repos.aichat.listAll().length, 2);
+		assert.equal(repos.kv.get('trend', 'lastNoteId'), 'n-101');
 	} finally {
 		db.close();
 	}
 });
 
 test('migrateFromLegacy: trend.json が無いときのみ旧 _keyword_trend を使う', () => {
-	const lokiDb = new Loki('memory.json');
-	lokiDb.addCollection('_keyword_trend', {}).insert({
-		counts: { oldword: 4 },
-		variants: { oldword: 'OldWord' },
-		seenNoteIds: ['old-1'],
-		lastNoteId: 'old-1',
+	const memoryJson = makeLegacyMemoryJson({
+		_keyword_trend: [
+			{
+				counts: { oldword: 4 },
+				variants: { oldword: 'OldWord' },
+				seenNoteIds: ['old-1'],
+				lastNoteId: 'old-1',
+			},
+		],
 	});
 
 	const db = openDatabase({ filePath: ':memory:' });
 	try {
-		const report = migrateFromLegacy(db, { memoryJsonText: lokiDb.serialize() });
+		const report = migrateFromLegacy(db, { memoryJsonText: memoryJson });
 		assert.equal(report.trendSource, '_keyword_trend');
 		const repos = createRepositories(db);
 		const daily = repos.trend.listByPeriod('daily');
@@ -213,22 +182,23 @@ test('migrateFromLegacy: trend.json が無いときのみ旧 _keyword_trend を�
 });
 
 test('migrateFromLegacy: 重複行はマージし空行はスキップ、再実行はガードされる', () => {
-	const lokiDb = new Loki('memory.json');
-	lokiDb.addCollection('_keyword_learnedKeywords', {}).insert([
-		{ keyword: '猫', learnedAt: 2000, refreshedAt: 3000 },
-		{ keyword: '猫', learnedAt: 1000, kind: 'common', refreshedAt: 5000 },
-		{ keyword: '', learnedAt: 1000 },
-	]);
-	lokiDb.addCollection('_keyword_learnedAdjectives', {}).insert([
-		{ keyword: '尊い', learnedAt: 4000 },
-		{ keyword: '尊い', learnedAt: 1500 },
-		{ keyword: '', learnedAt: 1000 },
-	]);
+	const memoryJson = makeLegacyMemoryJson({
+		_keyword_learnedKeywords: [
+			{ keyword: '猫', learnedAt: 2000, refreshedAt: 3000 },
+			{ keyword: '猫', learnedAt: 1000, kind: 'common', refreshedAt: 5000 },
+			{ keyword: '', learnedAt: 1000 },
+		],
+		_keyword_learnedAdjectives: [
+			{ keyword: '尊い', learnedAt: 4000 },
+			{ keyword: '尊い', learnedAt: 1500 },
+			{ keyword: '', learnedAt: 1000 },
+		],
+	});
 
 	const db = openDatabase({ filePath: ':memory:' });
 	try {
 		const report = migrateFromLegacy(db, {
-			memoryJsonText: lokiDb.serialize(),
+			memoryJsonText: memoryJson,
 			nowMs: 9999,
 		});
 		assert.equal(report.mergedDuplicates.learned_keywords, 1);
@@ -246,26 +216,10 @@ test('migrateFromLegacy: 重複行はマージし空行はスキップ、再実�
 		assert.equal(adj.length, 1);
 		assert.equal(adj[0].learnedAt, 1500);
 
-		// 2回目は再実行ガードで拒否
 		assert.throws(
-			() => migrateFromLegacy(db, { memoryJsonText: lokiDb.serialize() }),
+			() => migrateFromLegacy(db, { memoryJsonText: memoryJson }),
 			LegacyMigrationAlreadyRanError,
 		);
-
-		// force: true で片方(memory.json のみ)を渡した場合、もう片方(trend)のデータは保持される
-		repos.trend.increment('daily', '保持される語', 2);
-		repos.keywords.insertKeyword({ keyword: 'v2専用語', kind: 'proper', learnedAt: 99999 });
-		const forcedReport = migrateFromLegacy(db, {
-			memoryJsonText: lokiDb.serialize(),
-			force: true,
-			nowMs: 10000,
-		});
-		assert.equal(forcedReport.counts.learned_keywords, 1);
-		assert.deepEqual(
-			repos.keywords.listAllKeywords().map((k) => k.keyword),
-			['猫'],
-		);
-		assert.equal(repos.trend.listByPeriod('daily')[0].normalizedKey, '保持される語');
 	} finally {
 		db.close();
 	}
@@ -302,10 +256,9 @@ test('migrateFromLegacy: 非正規化 trend キー(YouTube/youtube)を合算し�
 	}
 });
 
-test('migrateFromLegacy: 同一ユーザーの10件以上のコンテキスト順序保持、先頭優先重複、空 ignored 書き戻し、未存在パスエラー', () => {
+test('migrateFromLegacy: 同一ユーザーの10件以上のコンテキスト順序保持、先頭優先重複、未存在パスエラー', () => {
 	const db = openDatabase({ filePath: ':memory:' });
 	try {
-		// 明示パス未存在ならエラーかつガード未記録
 		assert.throws(
 			() => migrateFromLegacy(db, { memoryJsonPath: '/nonexistent/path/memory.json' }),
 			/not found/,
@@ -313,21 +266,23 @@ test('migrateFromLegacy: 同一ユーザーの10件以上のコンテキスト�
 		const repos = createRepositories(db);
 		assert.equal(repos.kv.get('system', 'legacy_migrated_at'), undefined);
 
-		const lokiDb = new Loki('memory.json');
-		const ctxCol = lokiDb.addCollection('contexts', { indices: ['key'] });
+		const contexts = [];
 		for (let i = 1; i <= 12; i++) {
-			ctxCol.insert({ isChat: true, userId: 'u1', module: 'reminder', key: `rem-${i}` });
+			contexts.push({ isChat: true, userId: 'u1', module: 'reminder', key: `rem-${i}` });
 		}
-		lokiDb.addCollection('friends', { indices: ['userId'] }).insert([
-			{ userId: 'u1', name: '最初の名前', love: 10 },
-			{ userId: 'u1', name: '後の名前', love: 99 },
-		]);
-		lokiDb.addCollection('moduleData', { indices: ['module'] }).insert([
-			{ module: 'keyword', data: { ignored: ['古いNG語'] } },
-			{ module: 'keyword', data: { ignored: ['重複側'] } },
-		]);
+		const memoryJson = makeLegacyMemoryJson({
+			contexts,
+			friends: [
+				{ userId: 'u1', name: '最初の名前', love: 10 },
+				{ userId: 'u1', name: '後の名前', love: 99 },
+			],
+			moduleData: [
+				{ module: 'keyword', data: { ignored: ['古いNG語'] } },
+				{ module: 'keyword', data: { ignored: ['重複側'] } },
+			],
+		});
 
-		const report = migrateFromLegacy(db, { memoryJsonText: lokiDb.serialize(), nowMs: 5000 });
+		const report = migrateFromLegacy(db, { memoryJsonText: memoryJson, nowMs: 5000 });
 		assert.equal(report.mergedDuplicates.friends, 1);
 		assert.equal(report.mergedDuplicates.moduleData, 1);
 		assert.equal(repos.friends.getByUserId('u1').name, '最初の名前');
@@ -336,14 +291,6 @@ test('migrateFromLegacy: 同一ユーザーの10件以上のコンテキスト�
 			repos.contexts.listAll().map((c) => c.key),
 			Array.from({ length: 12 }, (_, i) => `rem-${i + 1}`),
 		);
-
-		// v2 側で ignored を全削除しても exportToLegacy に古いリストが戻らない
-		repos.keywords.removeIgnored('古いNG語');
-		const exported = exportToLegacy(db);
-		const reloaded = new Loki('check.json');
-		reloaded.loadJSON(exported.memoryJson);
-		const kwMod = reloaded.getCollection('moduleData').data.find((m) => m.module === 'keyword');
-		assert.deepEqual(kwMod.data.ignored, []);
 	} finally {
 		db.close();
 	}

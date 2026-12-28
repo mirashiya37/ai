@@ -8,7 +8,6 @@ import {
 	autoMigrateOnBoot,
 	isDatabaseEffectivelyEmpty,
 	parseMigrateArgs,
-	runMigrateExport,
 	runMigrateImport,
 } from '../../built/migrate.js';
 
@@ -48,17 +47,10 @@ test('v2-migrate: parseMigrateArgs の基本解析と不正オプションエラ
 	assert.deepEqual(parseMigrateArgs(['import', '--data-dir', '/tmp/d', '--force', '--dry-run']), {
 		command: 'import',
 		dataDir: '/tmp/d',
-		outDir: undefined,
 		force: true,
 		dryRun: true,
 	});
-	assert.deepEqual(parseMigrateArgs(['export', '--data-dir', 'data', '--out-dir', '/tmp/out']), {
-		command: 'export',
-		dataDir: 'data',
-		outDir: '/tmp/out',
-		force: false,
-		dryRun: false,
-	});
+	assert.throws(() => parseMigrateArgs(['export']), /Usage/);
 	assert.throws(() => parseMigrateArgs(['unknown']), /Usage/);
 	assert.throws(() => parseMigrateArgs(['import', '--bad']), /Unknown/);
 });
@@ -108,9 +100,8 @@ test('v2-migrate: autoMigrateOnBoot は初回のみバックアップ＋移行�
 	}
 });
 
-test('v2-migrate: runMigrateImport(--dry-run / 通常 / --force退避) と runMigrateExport(原子的書き戻し＋退避)', () => {
+test('v2-migrate: runMigrateImport(--dry-run / 通常 / --force退避)', () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-v2-cli-'));
-	const outDir = path.join(dir, 'exported');
 	try {
 		createSampleLegacyFiles(dir);
 
@@ -132,22 +123,6 @@ test('v2-migrate: runMigrateImport(--dry-run / 通常 / --force退避) と runMi
 		const impForce = runMigrateImport({ dataDir: dir, force: true, nowMs: Date.parse('2026-12-22T12:05:00+09:00') });
 		assert.equal(impForce.status, 'migrated');
 		assert.ok(impForce.backups.some((b) => b.includes('bak-before-force')));
-
-		// 5. export -> memory.json + trend.json を生成
-		const exp1 = runMigrateExport({ dataDir: dir, outDir, nowMs: Date.parse('2026-12-22T12:10:00+09:00') });
-		assert.equal(fs.existsSync(exp1.memoryPath), true);
-		assert.equal(fs.existsSync(exp1.trendPath), true);
-		const exportedMem = JSON.parse(fs.readFileSync(exp1.memoryPath, 'utf8'));
-		const reminds = exportedMem.collections.find((c) => c.name === 'reminds').data;
-		assert.equal(typeof reminds.find((r) => r.id === 'r1').notifyAt, 'number');
-		assert.equal(reminds.find((r) => r.id === 'r2').notifyAt, undefined);
-
-		// 6. 2回目 export は既存ファイルを bak-v2export-* へ退避してから上書き
-		const exp2 = runMigrateExport({ dataDir: dir, outDir, nowMs: Date.parse('2026-12-22T12:11:00+09:00') });
-		assert.equal(exp2.backups.length, 2);
-
-		// 7. ai.db が存在しないディレクトリで export すると例外
-		assert.throws(() => runMigrateExport({ dataDir: outDir }), /not found/);
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}

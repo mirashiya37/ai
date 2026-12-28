@@ -40,14 +40,14 @@
 src/
 ├── index.ts                 # エントリポイント（DI 組立・自動初回移行・起動）
 ├── config.ts                # Zod による環境変数(.env) / config.json 統合スキーマ合成
-├── migrate.ts               # 双方向マイグレーション CLI（import / export）および自動初回移行
+├── migrate.ts               # 旧データ取り込み CLI（import）および自動初回移行
 ├── routing.ts               # 全モジュールの優先度ステージ定義（1ファイルで全体把握）
 ├── schedule.ts              # 全定時ジョブの JST 時刻表・ジッター定義（1ファイルで全体把握）
 ├── core/                    # フレームワーク基盤（Misskey / DB / 共通サービス）
 │   ├── gateway/             # Misskey REST API・Streaming WS 多重化・自動再接続・chatUser管理
 │   ├── router/              # 優先度ステージ型イベントルーター・返信公開範囲ポリシー
 │   ├── scheduler/           # JST Cron・ジッター付きインターバル・SQLite 永続タイマー
-│   ├── db/                  # SQLite 接続(node:sqlite)・DDL スキーマ・型付き Repository・双方向マイグレータ
+│   ├── db/                  # SQLite 接続(node:sqlite)・DDL スキーマ・型付き Repository・旧データマイグレータ
 │   ├── config/              # 設定ローダー機構・環境変数パースヘルパー・Core 必須スキーマ
 │   ├── services/            # JstClock, MfmService, MorphService, RenderService, LlmService, CustomEmojiCatalog
 │   └── types/               # Module / Extension / ExtensionPoint インターフェース定義
@@ -159,7 +159,7 @@ src/
 | `memory.json` / `_keyword_trend`（旧） | *(移行フォールバック)* | `trend.json` が無い場合のみ先頭1件を移行(`trend.json` がある場合は無視し合算しない) |
 | `data/trend.json` | `trend_buckets` + `kv_state` (`namespace='trend'`, `key='lastNoteId'` / `'seenNoteIds'`) | PK(`period`, `normalized_key`)。日/週/月の `counts`/`variants`、`seenNoteIds`、`lastNoteId` を全項目往復移行 |
 
-- **双方向マイグレータ**: `migrateFromLegacy`（JSON → SQLite）と `exportToLegacy`（SQLite → JSON）を対で実装し、`src/migrate.ts`（`npm run migrate -- import|export`）および起動時自動初回移行から利用できる。
+- **旧データマイグレータ**: `migrateFromLegacy`（JSON → SQLite）を実装し、`src/migrate.ts`（`npm run migrate -- import`）および起動時自動初回移行から利用できる（旧版切り戻し用の `exportToLegacy` と `lokijs` 依存は撤去済み）。
 
 ---
 

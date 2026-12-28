@@ -30,8 +30,8 @@ npm run build && npm run check:boundaries && npm test
 |---|---|---|
 | **Core 基盤** | `config.test.mjs` | `.env` 優先・`config.json` フォールバック・Zod 検証・秘密値秘匿・`.env.example` 同期 |
 | | `db.test.mjs` | SQLite WAL 接続・DDL スキーマ・全 Repository CRUD |
-| | `migrator.test.mjs` | LokiJS (`memory.json` + `trend.json`) ⇄ SQLite 双方向往復変換・実 `lokijs` 読み込み |
-| | `v2-migrate.test.mjs` | `src/migrate.ts` CLI (`import` / `export` / `--dry-run` / `--force`) と起動時自動初回移行・バックアップ保護 |
+| | `migrator.test.mjs` | 旧 LokiJS JSON (`memory.json` + `trend.json`) → SQLite インポート変換・重複マージ・再実行ガード |
+| | `v2-migrate.test.mjs` | `src/migrate.ts` CLI (`import` / `--dry-run` / `--force`) と起動時自動初回移行・バックアップ保護 |
 | | `event-router.test.mjs` | 優先度ステージ順ルーティング・`contextHook` 最優先・`followers` → `specified` 公開範囲 |
 | | `gateway.test.mjs` | `MisskeyClient` (トークン秘匿・リトライ) / `MisskeyStream` (多重化・再接続) |
 | | `jst-clock.test.mjs` | TZ 非依存 JST 日付部品・当日 0 時・月末日判定 |

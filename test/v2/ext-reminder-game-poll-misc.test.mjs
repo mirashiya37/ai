@@ -4,7 +4,6 @@ import {
 	openDatabase,
 	createRepositories,
 	migrateFromLegacy,
-	exportToLegacy,
 	FakeJstClock,
 	createMfmService,
 	createRenderService,
@@ -332,16 +331,6 @@ test('reminder-ext: 日時指定1回通知・24h4段階催促・61回目忘却�
 			const dailyRec = migRepos.reminders.getById('r-mig-daily');
 			assert.equal(schedRec?.extra?.scheduled, true);
 			assert.equal(dailyRec?.extra?.scheduled, undefined);
-
-			// 逆移行(exportToLegacy): 毎日リマインダーに notifyAt を書き出さず、予定リマインダーのみ notifyAt を書き出す
-			migRepos.reminders.upsert({ ...dailyRec, notifyAt: clock.nowMs() + 86400_000 });
-			const exported = exportToLegacy(migDb);
-			const exportedReminds = JSON.parse(exported.memoryJson).collections.find((c) => c.name === 'reminds').data;
-			const expSched = exportedReminds.find((r) => r.id === 'r-mig-sched');
-			const expDaily = exportedReminds.find((r) => r.id === 'r-mig-daily');
-			assert.equal(typeof expSched.notifyAt, 'number');
-			assert.equal(expSched.scheduled, undefined);
-			assert.equal(expDaily.notifyAt, undefined);
 
 			// 移行済み日時指定レコードを発火させると time セリフで1回通知して削除される
 			repos.reminders.upsert(schedRec);

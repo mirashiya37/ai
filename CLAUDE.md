@@ -27,7 +27,7 @@
 
 ## ビルドと CI
 
-- ビルドは `npm run build`(標準 `tsc`、`strict: true` 等の厳格設定で**型エラー 0 件必須**)、起動は `node ./built`。双方向マイグレーション CLI は `npm run migrate`(`node ./built/migrate.js`)。
+- ビルドは `npm run build`(標準 `tsc`、`strict: true` 等の厳格設定で**型エラー 0 件必須**)、起動は `node ./built`。旧データ取り込み CLI は `npm run migrate`(`node ./built/migrate.js`)。
 - CI の必須ゲートは `npm run build && npm run check:boundaries && npm test`(ローカルでもコミット前に必ず同一コマンドを通す)。
 - 本番依存(`dependencies`)と開発・ビルド専用依存(`devDependencies`)は分離している(`Dockerfile` の本番ステージは `npm ci --omit=dev`)。Node.js 24+ 標準機能(`fetch`、`FormData`、`crypto.randomUUID`、`node:sqlite`、`node:test`)で代替できる外部依存は増やさない。
 - **`package.json` の依存を変えたら、`package-lock.json` も同じコミットで更新する。** 手元の npm と本番(`node:lts-slim`)の npm は版が違うことがあるので、
@@ -53,7 +53,7 @@
   - `src/builtin/` は `src/extensions/` を import しない(拡張ポイントのインターフェース経由でのみ連携する)。
   - `AI_V2_BASE_ONLY=true` で `src/extensions/` を切り離しても、`src/core/` + `src/builtin/` だけで「最適化された素の藍(`v2-base`)」としてビルド・テスト・起動できる状態を保つ。
 - **宣言的集約**: ルーティング優先順位(`src/routing.ts`)、定時ジョブ時刻表(`src/schedule.ts`)、設定スキーマ(`src/config.ts` / `src/extensions/config.ts`)、DB スキーマ(`src/core/db/schema.ts`)は宣言的に1か所へ集約し、全体像を把握しやすく保つ。
-- **永続化**: データは SQLite WAL モード(`data/ai.db`、`node:sqlite`)で管理し、`src/core/db/repositories/` の型付き Repository 経由でアクセスする。DB スキーマを変更する場合は、自動マイグレーションおよび `src/core/db/migrator.ts`(`npm run migrate -- import|export`)との整合を確認する。
+- **永続化**: データは SQLite WAL モード(`data/ai.db`、`node:sqlite`)で管理し、`src/core/db/repositories/` の型付き Repository 経由でアクセスする。DB スキーマを変更する場合は、自動マイグレーションおよび `src/core/db/migrator.ts`(`npm run migrate -- import`)との整合を確認する。
 - **並列・非同期処理**: CPU 負荷の高い処理(リバーシ思考など)は `worker_threads` に分離してイベントループ阻害を防ぎ、`SIGTERM` 受信時のグレースフル停止(ドレイン・WS 切断・SQLite クローズ)を壊さない。
 - **セリフの分離**: 標準機能由来のセリフは `src/builtin/serifs.ts`、独自機能・拡張セリフは `src/extensions/serifs-ext.ts` に配置する。
 - upstream 由来の不具合は、確認のうえで `fix` コミットとして `src/builtin/` に取り込んでよい。

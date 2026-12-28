@@ -3,7 +3,6 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
 	createRepositories,
-	exportToLegacy,
 	migrateFromLegacy,
 	openDatabase,
 	type AiDatabase,
@@ -28,23 +27,6 @@ function backupFileIfExists(filePath: string, tag: string, ts: string): string |
 	const dest = `${filePath}.${tag}-${ts}`;
 	fs.copyFileSync(filePath, dest);
 	return dest;
-}
-
-function writeFileAtomic(filePath: string, content: string): void {
-	const dir = path.dirname(filePath);
-	fs.mkdirSync(dir, { recursive: true });
-	const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
-	try {
-		fs.writeFileSync(tmp, content, 'utf8');
-		fs.renameSync(tmp, filePath);
-	} catch (err) {
-		try {
-			if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
-		} catch {
-			// ignore cleanup error
-		}
-		throw err;
-	}
 }
 
 /**
@@ -251,71 +233,19 @@ export function runMigrateImport(options: MigrateImportOptions): MigrateImportRe
 	}
 }
 
-export interface MigrateExportOptions {
-	readonly dataDir: string;
-	readonly outDir?: string | undefined;
-	readonly nowMs?: number | undefined;
-	readonly logger?: LogFn | undefined;
-}
-
-export interface MigrateExportResult {
-	readonly memoryPath: string;
-	readonly trendPath: string;
-	readonly backups: readonly string[];
-}
-
-export function runMigrateExport(options: MigrateExportOptions): MigrateExportResult {
-	const log = options.logger ?? (() => {});
-	const nowMs = options.nowMs ?? Date.now();
-	const dataDir = path.resolve(options.dataDir);
-	const outDir = path.resolve(options.outDir ?? dataDir);
-	const dbPath = path.join(dataDir, 'ai.db');
-
-	if (!fs.existsSync(dbPath)) {
-		throw new Error(`SQLite database not found: ${dbPath}`);
-	}
-
-	const db = openDatabase({ filePath: dbPath });
-	let exported: ReturnType<typeof exportToLegacy>;
-	try {
-		db.raw.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-		exported = exportToLegacy(db);
-	} finally {
-		db.close();
-	}
-
-	const ts = formatBackupTimestamp(nowMs);
-	const memoryPath = path.join(outDir, 'memory.json');
-	const trendPath = path.join(outDir, 'trend.json');
-	const backups: string[] = [];
-
-	const bMem = backupFileIfExists(memoryPath, 'bak-v2export', ts);
-	if (bMem) backups.push(bMem);
-	const bTrend = backupFileIfExists(trendPath, 'bak-v2export', ts);
-	if (bTrend) backups.push(bTrend);
-
-	writeFileAtomic(memoryPath, exported.memoryJson);
-	writeFileAtomic(trendPath, exported.trendJson);
-
-	log(`[migrate] Export completed: ${memoryPath}, ${trendPath}`);
-	return { memoryPath, trendPath, backups };
-}
-
 export interface ParsedMigrateArgs {
-	readonly command: 'import' | 'export';
+	readonly command: 'import';
 	readonly dataDir: string;
-	readonly outDir?: string | undefined;
 	readonly force: boolean;
 	readonly dryRun: boolean;
 }
 
 export function parseMigrateArgs(argv: readonly string[]): ParsedMigrateArgs {
 	const [command, ...rest] = argv;
-	if (command !== 'import' && command !== 'export') {
-		throw new Error('Usage: migrate <import|export> [--data-dir <dir>] [--out-dir <dir>] [--force] [--dry-run]');
+	if (command !== 'import') {
+		throw new Error('Usage: migrate import [--data-dir <dir>] [--force] [--dry-run]');
 	}
 	let dataDir = process.env.AI_DATA_DIR || 'data';
-	let outDir: string | undefined;
 	let force = false;
 	let dryRun = false;
 
@@ -323,8 +253,6 @@ export function parseMigrateArgs(argv: readonly string[]): ParsedMigrateArgs {
 		const arg = rest[i]!;
 		if (arg === '--data-dir' && rest[i + 1]) {
 			dataDir = rest[++i]!;
-		} else if (arg === '--out-dir' && rest[i + 1]) {
-			outDir = rest[++i]!;
 		} else if (arg === '--force') {
 			force = true;
 		} else if (arg === '--dry-run') {
@@ -334,7 +262,7 @@ export function parseMigrateArgs(argv: readonly string[]): ParsedMigrateArgs {
 		}
 	}
 
-	return { command, dataDir, outDir, force, dryRun };
+	return { command, dataDir, force, dryRun };
 }
 
 function isDirectEntry(): boolean {
@@ -352,22 +280,13 @@ if (isDirectEntry()) {
 	try {
 		const parsed = parseMigrateArgs(process.argv.slice(2));
 		const logger: LogFn = (msg) => console.log(msg);
-		if (parsed.command === 'import') {
-			const res = runMigrateImport({
-				dataDir: parsed.dataDir,
-				force: parsed.force,
-				dryRun: parsed.dryRun,
-				logger,
-			});
-			console.log(JSON.stringify({ status: res.status, backups: res.backups, report: res.report }, null, 2));
-		} else {
-			const res = runMigrateExport({
-				dataDir: parsed.dataDir,
-				outDir: parsed.outDir,
-				logger,
-			});
-			console.log(JSON.stringify(res, null, 2));
-		}
+		const res = runMigrateImport({
+			dataDir: parsed.dataDir,
+			force: parsed.force,
+			dryRun: parsed.dryRun,
+			logger,
+		});
+		console.log(JSON.stringify({ status: res.status, backups: res.backups, report: res.report }, null, 2));
 	} catch (err) {
 		console.error(err instanceof Error ? err.message : String(err));
 		process.exit(1);

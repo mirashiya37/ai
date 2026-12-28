@@ -1,6 +1,5 @@
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
 import type { AiDatabase } from './database.js';
 import {
 	createRepositories,
@@ -8,8 +7,6 @@ import {
 	type KeywordKind,
 	type TrendPeriod,
 } from './repositories/index.js';
-
-const require = createRequire(import.meta.url);
 
 export type LegacyVariantEntry = string | Record<string, number>;
 
@@ -47,12 +44,6 @@ export interface MigrateFromLegacyOptions {
 	trendJsonText?: string | undefined;
 	force?: boolean | undefined;
 	nowMs?: number | undefined;
-}
-
-export interface ExportToLegacyResult {
-	memoryJson: string;
-	trendDoc: LegacyTrendDoc;
-	trendJson: string;
 }
 
 export class LegacyMigrationAlreadyRanError extends Error {
@@ -157,28 +148,6 @@ function normalizeTrendPeriodData(
 		}
 	}
 	return Array.from(mergedByNorm.values());
-}
-
-function formatTrendPeriodForExport(
-	items: Array<{ normalizedKey: string; count: number; surfaceCounts: Record<string, number> }>,
-): LegacyTrendPeriodData {
-	const counts: Record<string, number> = Object.create(null) as Record<string, number>;
-	const variants: Record<string, LegacyVariantEntry> = Object.create(null) as Record<string, LegacyVariantEntry>;
-
-	for (const item of items) {
-		counts[item.normalizedKey] = item.count;
-		const surfaces = Object.entries(item.surfaceCounts);
-		if (surfaces.length === 1 && surfaces[0]) {
-			variants[item.normalizedKey] = surfaces[0][0];
-		} else {
-			const map: Record<string, number> = Object.create(null) as Record<string, number>;
-			for (const [s, c] of surfaces) {
-				map[s] = c;
-			}
-			variants[item.normalizedKey] = map;
-		}
-	}
-	return { counts, variants };
 }
 
 /**
@@ -649,189 +618,4 @@ export function migrateFromLegacy(
 	});
 
 	return report;
-}
-
-/**
- * SQLite から現行 LokiJS が loadJSON() でそのまま読み込める memory.json と、
- * 現行 TrendDoc 形式の trend.json を再構築して返す(旧版切り戻し用)。
- */
-export function exportToLegacy(db: AiDatabase): ExportToLegacyResult {
-	const repos = createRepositories(db);
-	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-	const Loki = require('lokijs') as new (filename: string) => {
-		addCollection(name: string, options?: Record<string, unknown>): { insert(doc: unknown): void };
-		serialize(): string;
-	};
-
-	const lokiDb = new Loki('memory.json');
-
-	// 全13コレクションを元の作成オプションどおりに作成
-	const metaCol = lokiDb.addCollection('meta', {});
-	const contextsCol = lokiDb.addCollection('contexts', { indices: ['key'] });
-	const timersCol = lokiDb.addCollection('timers', { indices: ['module'] });
-	const friendsCol = lokiDb.addCollection('friends', { indices: ['userId'] });
-	const moduleDataCol = lokiDb.addCollection('moduleData', { indices: ['module'] });
-	const remindsCol = lokiDb.addCollection('reminds', { indices: ['userId', 'id'] });
-	const guessingCol = lokiDb.addCollection('guessingGame', { indices: ['userId'] });
-	const aichatCol = lokiDb.addCollection('aichatHist', { indices: ['postId'] });
-	const keywordsCol = lokiDb.addCollection('_keyword_learnedKeywords', { indices: ['userId'] });
-	const lastEmojiCol = lokiDb.addCollection('lastEmoji', { indices: ['id'] });
-	const adjectivesCol = lokiDb.addCollection('_keyword_learnedAdjectives', {});
-	const kazutoriCol = lokiDb.addCollection('kazutori', {});
-	lokiDb.addCollection('_keyword_trend', {}); // 空のまま作成
-
-	// 1. meta
-	const metaDoc = repos.kv.get<Record<string, unknown>>('meta', 'root');
-	if (metaDoc) metaCol.insert({ ...metaDoc });
-
-	// 2. moduleData (+ ignored_keywords を keyword.data.ignored へ常に反映。空でも旧配列を上書き)
-	const ignoredList = repos.keywords.listAllIgnored().map((r) => r.rawWord);
-	let keywordModuleExported = false;
-	for (const entry of repos.kv.listByNamespace<Record<string, unknown>>('moduleData')) {
-		const copy: Record<string, unknown> = structuredClone(entry.value);
-		if (entry.key === 'keyword') {
-			keywordModuleExported = true;
-			const dataObj = isPlainRecord(copy.data) ? copy.data : {};
-			dataObj.ignored = ignoredList;
-			copy.data = dataObj;
-		}
-		moduleDataCol.insert(copy);
-	}
-	if (!keywordModuleExported && ignoredList.length > 0) {
-		moduleDataCol.insert({ module: 'keyword', data: { ignored: ignoredList } });
-	}
-
-	// 3. lastEmoji
-	const lastEmojiDoc = repos.kv.get<Record<string, unknown>>('lastEmoji', 'root');
-	if (lastEmojiDoc) lastEmojiCol.insert({ ...lastEmojiDoc });
-
-	// 4. friends
-	for (const f of repos.friends.listAll()) {
-		const doc: Record<string, unknown> = {
-			...f.extra,
-			userId: f.userId,
-			love: f.love,
-		};
-		if (f.name !== null) doc.name = f.name;
-		if (f.reversiStrength !== null) doc.reversiStrength = f.reversiStrength;
-		if (f.married) doc.married = true;
-		if (Object.keys(f.perModulesData).length > 0) doc.perModulesData = f.perModulesData;
-		if (Object.keys(f.userCache).length > 0) doc.user = f.userCache;
-		friendsCol.insert(doc);
-	}
-
-	// 5. reminds (v1 では notifyAt の有無が日時指定かどうかの判定基準なので、scheduled===true のみ書き出す)
-	for (const r of repos.reminders.listAll()) {
-		const { scheduled, ...restExtra } = r.extra;
-		const doc: Record<string, unknown> = {
-			...restExtra,
-			id: r.id,
-			userId: r.userId,
-			isChat: r.isChat,
-			times: r.times,
-			createdAt: r.createdAt,
-		};
-		if (r.thing !== null) doc.thing = r.thing;
-		if (r.quoteId !== null) doc.quoteId = r.quoteId;
-		if (scheduled === true && r.notifyAt !== null) doc.notifyAt = r.notifyAt;
-		remindsCol.insert(doc);
-	}
-
-	// 6. timers (v2 の __v2Timer ラッパーがあれば生の payload を取り出して v1 互換で書き戻す)
-	for (const t of repos.timers.listAll()) {
-		let rawData = t.payload;
-		if (
-			isPlainRecord(rawData) &&
-			rawData.__v2Timer === true &&
-			Object.prototype.hasOwnProperty.call(rawData, 'payload')
-		) {
-			rawData = rawData.payload;
-		}
-		timersCol.insert({
-			id: t.id,
-			module: t.module,
-			insertedAt: t.createdAt,
-			delay: t.fireAt - t.createdAt,
-			data: rawData,
-		});
-	}
-
-	// 7. contexts
-	for (const c of repos.contexts.listAll()) {
-		const doc: Record<string, unknown> = {
-			isChat: c.isChat,
-			module: c.module,
-			key: c.key,
-		};
-		if (c.noteId !== null) doc.noteId = c.noteId;
-		if (c.userId !== null) doc.userId = c.userId;
-		if (c.data !== undefined) doc.data = c.data;
-		contextsCol.insert(doc);
-	}
-
-	// 8. guessingGame & 9. kazutori
-	for (const g of repos.gameSessions.listByType('guessing')) {
-		guessingCol.insert({ ...g.data });
-	}
-	for (const k of repos.gameSessions.listByType('kazutori')) {
-		kazutoriCol.insert({ ...k.data });
-	}
-
-	// 10. aichatHist
-	for (const h of repos.aichat.listAll()) {
-		const doc: Record<string, unknown> = {
-			postId: h.postId,
-			createdAt: h.createdAt,
-			type: h.type,
-			fromMention: h.fromMention,
-			history: h.history,
-		};
-		if (h.api !== null) doc.api = h.api;
-		if (h.grounding !== null) doc.grounding = h.grounding;
-		aichatCol.insert(doc);
-	}
-
-	// 11. _keyword_learnedKeywords
-	for (const kw of repos.keywords.listAllKeywords()) {
-		const doc: Record<string, unknown> = {
-			keyword: kw.keyword,
-			learnedAt: kw.learnedAt,
-		};
-		if (kw.kind !== null) doc.kind = kw.kind;
-		if (kw.refreshedAt !== null) doc.refreshedAt = kw.refreshedAt;
-		keywordsCol.insert(doc);
-	}
-
-	// 12. _keyword_learnedAdjectives
-	for (const adj of repos.keywords.listAllAdjectives()) {
-		const doc: Record<string, unknown> = {
-			keyword: adj.keyword,
-			learnedAt: adj.learnedAt,
-		};
-		if (adj.stem !== null) doc.stem = adj.stem;
-		if (adj.kind !== null) doc.kind = adj.kind;
-		adjectivesCol.insert(doc);
-	}
-
-	// 13. trend.json
-	const daily = formatTrendPeriodForExport(repos.trend.listByPeriod('daily'));
-	const weekly = formatTrendPeriodForExport(repos.trend.listByPeriod('weekly'));
-	const monthly = formatTrendPeriodForExport(repos.trend.listByPeriod('monthly'));
-	const seenNoteIds = repos.kv.get<string[]>('trend', 'seenNoteIds') ?? [];
-	const lastNoteId = repos.kv.get<string | null>('trend', 'lastNoteId');
-
-	const trendDoc: LegacyTrendDoc = {
-		counts: daily.counts,
-		variants: daily.variants,
-		weekly,
-		monthly,
-		seenNoteIds,
-		...(lastNoteId !== undefined ? { lastNoteId } : {}),
-	};
-
-	return {
-		memoryJson: lokiDb.serialize(),
-		trendDoc,
-		trendJson: JSON.stringify(trendDoc),
-	};
 }
