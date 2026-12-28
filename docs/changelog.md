@@ -3,6 +3,21 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2026.12.4
+
+不具合修正・運用性改善・依存整理
+
+- **不具合修正**:
+  - リマインダの日時解析(`parse-when.ts`)をローカル TZ 依存から JST 固定計算へ修正し、UTC 環境でも正しく日本時間として解釈されるようにした。あわせて相手(`friend`)不在時に一覧だけ残る孤立リマインダをログ出力のうえ自動削除するようにした。
+  - シャットダウン時に `Scheduler.stop(timeoutMs)` が実行中の定時ジョブ・タイマー完了を共有ドレイン上限内で待機するようにし、日次投稿中にデプロイが重なった場合の二重投稿リスクを防いだ。
+- **運用性・信頼性改善**:
+  - 既定1時間おきにメモリ(`rss` / `heap`)・DB/WAL サイズ・WebSocket 状態/再接続/送信バッファ・Sudachi 常駐プロセス状態/再起動・`FriendsRepository` キャッシュ・`contexts`/`timers` 件数を1行で出力する定期ヘルスログ(`[health]`)を追加した。
+  - `SudachiMorphService` で異常終了時のログ出力と再起動/異常終了カウンタ計測を追加し、`MisskeyStream` で切断中の送信バッファに上限(既定100件、超過時は古いものから破棄)を設けた。
+- **依存整理・テスト/CI 強化**:
+  - ロールバック期間終了に伴い `exportToLegacy`、`migrate export` サブコマンド、`lokijs` / `@types/lokijs` 依存を撤去した(本番 `dependencies` は 9 → 8 本。旧データからの `import` と起動時自動初回移行は維持)。
+  - `src/schedule.ts` の定期ジョブ時刻表に未記載だった4件を補完し、実登録ジョブとの一致を結合テストで自動検証するようにした。また `resolvePromptFromFile` および `master-nickname/token-check` の境界テストを追加した。
+  - CI(`.github/workflows/ci.yml`)から不要な `v2` ブランチ向け `push` トリガーを削除し、単体テストを `TZ=UTC` で実行して TZ 非依存原則の回帰を検出できるようにした。
+
 ## 2026.12.3
 
 不具合修正・性能改善
