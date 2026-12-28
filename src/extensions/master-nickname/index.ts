@@ -198,7 +198,10 @@ export function createMasterNicknameExtension(
 		return renameActive() && renameMode() === 'approval' && pending != null && isPendingAlive(pending);
 	};
 
-	const awaitingApproval = (): boolean => getRename().pending != null;
+	const awaitingApproval = (): boolean => {
+		const pending = getRename().pending;
+		return pending != null && isPendingAlive(pending);
+	};
 
 	const callMasterApi: ApiCall = async (endpoint, params) => {
 		if (options.masterApi) return await options.masterApi(endpoint, params);

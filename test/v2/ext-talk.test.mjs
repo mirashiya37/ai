@@ -349,7 +349,7 @@ test('talk-ext + master-nickname 結合: 起動直後コンテキスト・チャ
 			return { id: 'f1' };
 		},
 	};
-	const router = new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', sleepFn: async () => {} });
+	const router = new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', clock, sleepFn: async () => {} });
 
 	const { createMasterNicknameExtension } = await import('../../built/extensions/master-nickname/index.js');
 	const masterExt = createMasterNicknameExtension(
@@ -514,6 +514,57 @@ test('talk-ext + master-nickname 結合: 起動直後コンテキスト・チャ
 		await new Promise((r) => setTimeout(r, 40));
 		assert.equal(currentMasterName, '承認あだ名');
 		assert.equal(repos.contexts.findByChatUser('u-master'), undefined);
+
+		// 1b. 承認待ちが期限切れのときは talkContextHook の自分のあだ名「はい」が横取りされない
+		const expiredPending = {
+			item: '古い承認あだ名',
+			from: '@req',
+			at: clock.nowMs() - 61 * 60 * 1000,
+		};
+		const mnStored = repos.kv.get('moduleData', 'masterNickname') ?? { module: 'masterNickname', data: {} };
+		repos.kv.set(
+			'moduleData',
+			'masterNickname',
+			{
+				...mnStored,
+				data: {
+					...(mnStored.data ?? {}),
+					rename: { ...(mnStored.data?.rename ?? {}), pending: expiredPending },
+				},
+			},
+			clock.nowMs(),
+		);
+		repos.contexts.upsert({
+			id: 'ctx-talk-master-own',
+			isChat: true,
+			noteId: null,
+			userId: 'u-master',
+			module: 'talk',
+			key: 'chat:u-master',
+			data: { name: '自分のあだ名', seen: ['自分のあだ名'], rerolls: 0, userId: 'u-master', at: clock.nowMs() },
+			expiresAt: clock.nowMs() + 10 * 60 * 1000,
+			createdAt: clock.nowMs(),
+		});
+		ws.emit(
+			'message',
+			JSON.stringify({
+				type: 'channel',
+				body: {
+					id: mainConn.body.id,
+					type: 'newChatMessage',
+					body: {
+						id: 'ch-own-yes',
+						createdAt: '',
+						fromUserId: 'u-master',
+						fromUser: { id: 'u-master', name: '元の名前', username: 'master', host: null },
+						text: 'はい',
+					},
+				},
+			}),
+		);
+		await new Promise((r) => setTimeout(r, 40));
+		assert.equal(repos.friends.getByUserId('u-master')?.name, '自分のあだ名');
+		assert.equal(currentMasterName, '承認あだ名');
 
 		// 2. チャット送信失敗時は回数・時刻の記録がロールバックされる
 		failChat = true;
