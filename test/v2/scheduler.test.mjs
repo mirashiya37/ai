@@ -215,3 +215,56 @@ test('V2_DAILY_SCHEDULES / V2_INTERVAL_SCHEDULES: 時刻表が妥当な範囲で
 		assert.ok(s.minMs > 0 && s.maxMs >= s.minMs);
 	}
 });
+
+test('Scheduler.stop: 実行中ジョブの完了と KV 記録を待機し、タイムアウト時も復帰する', async () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const { kv, timers } = createRepositories(db);
+		const clock = new FakeJstClock(Date.parse('2026-12-22T22:00:00+09:00'));
+		const logs = [];
+		const scheduler = new Scheduler({ clock, kv, timers, logger: (m) => logs.push(m) });
+
+		let finishJob;
+		let started = false;
+		scheduler.registerDailyJob('slow.daily', {
+			hour: 22,
+			onRun: async () => {
+				started = true;
+				await new Promise((r) => { finishJob = r; });
+			},
+		});
+
+		const tickPromise = scheduler.tickDailyJobs();
+		while (!started) await new Promise((r) => setTimeout(r, 5));
+
+		let stopResolved = false;
+		const stopPromise = scheduler.stop(1000).then(() => { stopResolved = true; });
+		await new Promise((r) => setTimeout(r, 15));
+		assert.equal(stopResolved, false);
+
+		finishJob();
+		await Promise.all([tickPromise, stopPromise]);
+		assert.equal(stopResolved, true);
+		assert.equal(kv.get('scheduler.daily', 'slow.daily'), '2026-12-22');
+
+		// タイムアウト復帰検証
+		let releaseHung;
+		let hungStarted = false;
+		const scheduler2 = new Scheduler({ clock, kv, timers, logger: (m) => logs.push(m) });
+		scheduler2.registerDailyJob('hung.daily', {
+			hour: 22,
+			onRun: async () => {
+				hungStarted = true;
+				await new Promise((r) => { releaseHung = r; });
+			},
+		});
+		const hungTick = scheduler2.tickDailyJobs();
+		while (!hungStarted) await new Promise((r) => setTimeout(r, 5));
+		await scheduler2.stop(40);
+		assert.ok(logs.some((l) => l.includes('Stop drain timed out')));
+		releaseHung();
+		await hungTick;
+	} finally {
+		db.close();
+	}
+});

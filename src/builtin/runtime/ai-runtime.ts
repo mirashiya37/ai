@@ -224,16 +224,15 @@ export class AiRuntime {
 	private async performStop(): Promise<void> {
 		this.logger('[runtime] Stopping AiRuntime...');
 
-		// ① 新規受付停止 + scheduler.stop() (永続タイマー自体は DB に保持)
+		// ① 新規受付停止 (永続タイマー自体は DB に保持)
 		this.acceptingMessages = false;
-		this.opts.scheduler.stop();
 		if (this.wakingInterval) {
 			clearInterval(this.wakingInterval);
 			this.wakingInterval = null;
 		}
 
-		// ② 進行中ハンドラのドレイン待機
-		await this.drainInFlight();
+		// ② 進行中ハンドラと実行中スケジューラジョブのドレイン待機
+		await Promise.all([this.opts.scheduler.stop(this.drainTimeoutMs), this.drainInFlight()]);
 
 		// ③ 全モジュールの onStop フック実行 + chatUser クリーンアップ
 		for (const hook of this.stopHooks) {

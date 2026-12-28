@@ -91,6 +91,7 @@ export class Scheduler {
 	private readonly intervalJobs = new Map<string, IntervalJobState>();
 	private readonly timeoutCallbacks = new Map<string, TimeoutCallback>();
 	private readonly warnedMissingCallbackModules = new Set<string>();
+	private readonly activeRuns = new Set<Promise<void>>();
 
 	private dailyInterval: ReturnType<typeof setInterval> | null = null;
 	private timerInterval: ReturnType<typeof setInterval> | null = null;
@@ -188,6 +189,13 @@ export class Scheduler {
 		return false;
 	}
 
+	private trackRun(promise: Promise<void>): Promise<void> {
+		this.activeRuns.add(promise);
+		return promise.finally(() => {
+			this.activeRuns.delete(promise);
+		});
+	}
+
 	async tickDailyJobs(): Promise<void> {
 		const now = this.clock.nowMs();
 		const parts = this.clock.jstParts(now);
@@ -205,21 +213,24 @@ export class Scheduler {
 			}
 
 			job.running = true;
-			try {
-				await job.onRun();
-				this.kv.set(DAILY_KV_NAMESPACE, job.id, dateKey, now);
-				job.failure = null;
-			} catch (err) {
-				const prevCount = job.failure && job.failure.dateKey === dateKey ? job.failure.count : 0;
-				job.failure = {
-					dateKey,
-					count: prevCount + 1,
-					nextAttemptAt: now + job.retryIntervalMs,
-				};
-				this.logger(`[scheduler] Daily job "${job.id}" failed (attempt ${job.failure.count}): ${String(err)}`);
-			} finally {
-				job.running = false;
-			}
+			const runPromise = (async () => {
+				try {
+					await job.onRun();
+					this.kv.set(DAILY_KV_NAMESPACE, job.id, dateKey, now);
+					job.failure = null;
+				} catch (err) {
+					const prevCount = job.failure && job.failure.dateKey === dateKey ? job.failure.count : 0;
+					job.failure = {
+						dateKey,
+						count: prevCount + 1,
+						nextAttemptAt: now + job.retryIntervalMs,
+					};
+					this.logger(`[scheduler] Daily job "${job.id}" failed (attempt ${job.failure.count}): ${String(err)}`);
+				} finally {
+					job.running = false;
+				}
+			})();
+			await this.trackRun(runPromise);
 		}
 	}
 
@@ -253,11 +264,14 @@ export class Scheduler {
 			// 重複発火を防ぐため、コールバック実行前に削除する
 			if (!this.timers.delete(timer.id)) continue;
 
-			try {
-				await cb(payload);
-			} catch (err) {
-				this.logger(`[scheduler] Timer "${timer.id}" (${timer.module}) failed: ${String(err)}`);
-			}
+			const runPromise = (async () => {
+				try {
+					await cb(payload);
+				} catch (err) {
+					this.logger(`[scheduler] Timer "${timer.id}" (${timer.module}) failed: ${String(err)}`);
+				}
+			})();
+			await this.trackRun(runPromise);
 		}
 	}
 
@@ -268,16 +282,19 @@ export class Scheduler {
 				? job.minMs
 				: job.minMs + Math.floor(job.rng() * (job.maxMs - job.minMs));
 
-		job.timer = setTimeout(async () => {
+		job.timer = setTimeout(() => {
 			job.timer = null;
 			if (!this.started) return;
-			try {
-				await job.onRun();
-			} catch (err) {
-				this.logger(`[scheduler] Interval job "${job.id}" failed: ${String(err)}`);
-			} finally {
-				this.scheduleNextInterval(job);
-			}
+			const runPromise = (async () => {
+				try {
+					await job.onRun();
+				} catch (err) {
+					this.logger(`[scheduler] Interval job "${job.id}" failed: ${String(err)}`);
+				} finally {
+					this.scheduleNextInterval(job);
+				}
+			})();
+			void this.trackRun(runPromise);
 		}, delay);
 	}
 
@@ -297,16 +314,17 @@ export class Scheduler {
 
 		for (const job of this.intervalJobs.values()) {
 			if (job.runImmediately) {
-				void Promise.resolve(job.onRun())
+				const runPromise = Promise.resolve(job.onRun())
 					.catch((err) => this.logger(`[scheduler] Interval job "${job.id}" failed: ${String(err)}`))
 					.finally(() => this.scheduleNextInterval(job));
+				void this.trackRun(runPromise);
 			} else {
 				this.scheduleNextInterval(job);
 			}
 		}
 	}
 
-	stop(): void {
+	stop(timeoutMs = 0): Promise<void> {
 		this.started = false;
 		if (this.dailyInterval) {
 			clearInterval(this.dailyInterval);
@@ -322,5 +340,30 @@ export class Scheduler {
 				job.timer = null;
 			}
 		}
+
+		if (this.activeRuns.size === 0) {
+			return Promise.resolve();
+		}
+
+		const waitAll = Promise.allSettled([...this.activeRuns]).then(() => {});
+		if (timeoutMs <= 0) {
+			return waitAll;
+		}
+
+		return new Promise<void>((resolve) => {
+			let settled = false;
+			const done = () => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				resolve();
+			};
+			const timer = setTimeout(() => {
+				this.logger(`[scheduler] Stop drain timed out with ${this.activeRuns.size} active job(s)`);
+				done();
+			}, timeoutMs);
+			timer.unref?.();
+			void waitAll.then(done);
+		});
 	}
 }
