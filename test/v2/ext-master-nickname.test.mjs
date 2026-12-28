@@ -394,3 +394,47 @@ test('master-nickname module: チャット限定コマンド・MiAuth・承認�
 		db.close();
 	}
 });
+
+test('master-nickname/token-check: apiErrorCode/buildProbes/checkToken のエッジケース(破損JSON・read-only・unknown・unprobeable)', async () => {
+	assert.equal(apiErrorCode(null), null);
+	assert.equal(apiErrorCode({ response: { body: '{broken-json' } }), null);
+	assert.equal(apiErrorCode({ body: JSON.stringify({ error: { code: 'PERMISSION_DENIED' } }) }), 'PERMISSION_DENIED');
+
+	const spec = {
+		paths: {
+			'/notes/create': {
+				post: {
+					description: '**Permission**: *write:notes*',
+					requestBody: { content: { 'application/json': { schema: { properties: { text: { type: 'string' } } } } } },
+				},
+			},
+			'/meta/info': {
+				post: {
+					description: '**Permission**: *read:admin:meta*',
+				},
+			},
+			'/write-no-body': {
+				post: {
+					description: '**Permission**: *write:admin:emoji*',
+				},
+			},
+		},
+	};
+	const { probes, unprobeable } = buildProbes(spec);
+	assert.equal(probes.length, 2);
+	assert.deepEqual(unprobeable, ['write:admin:emoji']);
+
+	const resUnknown = await checkToken(
+		async (ep) => {
+			if (ep === 'i') return { id: 'u1', username: 'master', name: 'M', host: null };
+			if (ep === 'i/apps') throw { body: { error: { code: 'PERMISSION_DENIED' } } };
+			if (ep === 'i/update') throw { body: { error: { code: 'INVALID_PARAM' } } };
+			throw { body: { error: { code: 'RATE_LIMIT_EXCEEDED' } } };
+		},
+		async () => spec,
+		'master',
+	);
+	assert.equal(resUnknown.ok, false);
+	assert.ok(resUnknown.problems.some((p) => p.includes('確かめられなかった権限')));
+	assert.deepEqual(resUnknown.unprobeable, ['write:admin:emoji']);
+});

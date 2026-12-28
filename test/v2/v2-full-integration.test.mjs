@@ -18,6 +18,7 @@ import {
 import { AiRuntime, createBuiltinModules } from '../../built/builtin/index.js';
 import { createExtensions } from '../../built/extensions/index.js';
 import { V2_ROUTING_MANIFEST } from '../../built/routing.js';
+import { V2_DAILY_SCHEDULES, V2_INTERVAL_SCHEDULES } from '../../built/schedule.js';
 
 function createFakeWsFactory() {
 	const sockets = [];
@@ -144,10 +145,40 @@ test('v2 フル構成結合: 全28モジュールが V2_ROUTING_MANIFEST と1対
 		extensions: bundle.points,
 	});
 
+	const registeredDaily = new Map();
+	const registeredInterval = new Map();
+	const origRegDaily = scheduler.registerDailyJob.bind(scheduler);
+	const origRegInterval = scheduler.registerIntervalJob.bind(scheduler);
+	scheduler.registerDailyJob = (id, cfg) => {
+		registeredDaily.set(id, cfg.hour);
+		return origRegDaily(id, cfg);
+	};
+	scheduler.registerIntervalJob = (id, cfg) => {
+		registeredInterval.set(id, { minMs: cfg.minMs, maxMs: cfg.maxMs });
+		return origRegInterval(id, cfg);
+	};
+
 	runtime.registerModules(allModules);
 	runtime.start(V2_ROUTING_MANIFEST);
 
 	try {
+		// 0. 登録された全ジョブ ID と時刻が src/schedule.ts の時刻表と一致すること
+		const expectedDaily = new Map(
+			V2_DAILY_SCHEDULES.map((s) => [s.id, s.overrideHour ?? s.baseHour]),
+		);
+		assert.deepEqual(
+			new Map([...registeredDaily.entries()].sort()),
+			new Map([...expectedDaily.entries()].sort()),
+		);
+		const declaredIntervalIds = new Set(V2_INTERVAL_SCHEDULES.map((s) => s.id));
+		for (const id of registeredInterval.keys()) {
+			assert.ok(declaredIntervalIds.has(id), `Interval job "${id}" is missing from src/schedule.ts`);
+		}
+		for (const spec of V2_INTERVAL_SCHEDULES) {
+			if (spec.id === 'aichat.random-talk') continue; // このテストでは aichatRandomTalkEnabled: false
+			assert.ok(registeredInterval.has(spec.id), `Declared interval job "${spec.id}" was not registered`);
+		}
+
 		await new Promise((r) => setTimeout(r, 20));
 		const ws = sockets[0];
 		const mainConn = ws.sent.find((m) => m.type === 'connect' && m.body.channel === 'main');
