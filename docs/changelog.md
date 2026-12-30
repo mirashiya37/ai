@@ -3,6 +3,26 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2026.12.6
+
+不具合修正（v1 挙動準拠）
+
+- **リバーシ(`reversi` / `game-ext`)**:
+  - メンション時の強さ指定パース(`parseStrength`、接待含む後勝ち順・該当なし時は既存値維持)と、対局開始投稿の日本語強さ表記(`接待`/`やさしい`/`ふつう`/`つよい`/`藍の本気`)・フォームラベルを v1 準拠へ修正した。
+  - 連続手番(相手パス時)に複数手が同時送信されないよう、500ms 間隔の直列送信キューへ修正した(`started` 再受信時はキューを初期化)。
+  - ユーザー勝利時の親愛度二重加算(`lastPlayedAt` + `lastWonAt`)を解消し、対局した日の1日1回上限に統一した。
+  - 異常終了時の投了処理を REST API `reversi/surrender` へ変更し、チャンネル破棄後に投了を呼ぶとともに自身の投了(`surrenderedUserId`)を相手の投了として誤報しないように修正した。
+- **AI 会話(`aichat`)**:
+  - 質問文中の URL を自サーバーの `/url` プレビュー API で取得し、サイト名・タイトル・説明(センシティブ時はサイト名のみ)をプロンプトへ補足する処理を v1 準拠で復元した。
+  - `contextHook` および `mentionHook` で `checkAccess` 拒否時に会話購読・履歴を削除しないように修正した。
+  - Grounding の参考リンク結合を `postProcessReply` 後の本文空判定の後に行い、本文が空のときにリンクのみで投稿されたりタイトル中の `:xxx:` が削られたりしないように修正した。
+  - `randomTalk` で `postProcessReply` 後の空文字チェックを追加した。
+- **絵文字・移行互換(`check-custom-emojis` / `emoji-react` / `CustomEmojiCatalogService` / `migrator` / `scheduler`)**:
+  - 絵文字チェックで取得件数が上限(1000件)に達した際、`limit: 1` で続きの有無を確認するプローブを復元し、日次ジョブを `retryLimit: 0` に設定するとともに、1ページ目返信失敗時に `lastEmoji` を更新しないよう保護した。
+  - 絵文字リアクション(`emoji-react`)で未登録 `:xxx:` 等とじゃんけん絵文字が共存しても即時反応(`immediate: true`)するように修正した。
+  - `emojis` API が `emojis` 配列を返さない異常レスポンス時に空配列でキャッシュを上書きせず、失敗扱いとして既存キャッシュを維持・1分後リトライするように修正した。
+  - v1 移行(`migrator`)で `guessingGame` を `guessing-game` へ変換し、`Scheduler` の `legacyKey` 比較で `keyword` の旧日付形式(`YYYY/M1/D`)も認識するように修正した。
+
 ## 2026.12.5
 
 不具合修正・仕様改善
