@@ -22,6 +22,7 @@ interface ReversiGamePayload {
 	readonly canPutEverywhere: boolean;
 	readonly loopedBoard: boolean;
 	readonly surrendered?: string | null | undefined;
+	readonly surrenderedUserId?: string | null | undefined;
 }
 
 interface ReversiFormItem {
@@ -84,10 +85,10 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 						value: strength,
 						items: [
 							{ label: '接待', value: 0 },
-							{ label: '弱', value: 2 },
-							{ label: '中', value: 3 },
-							{ label: '強', value: 4 },
-							{ label: '最強', value: 5 },
+							{ label: 'かんたん', value: 2 },
+							{ label: 'ふつう', value: 3 },
+							{ label: 'むずかしい', value: 4 },
+							{ label: '藍の本気', value: 5 },
 						],
 					},
 				];
@@ -97,7 +98,8 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 				let worker: Worker | null = null;
 				let thinkTimer: ReturnType<typeof setTimeout> | null = null;
 				let readyTimer: ReturnType<typeof setTimeout> | null = null;
-				const putTimers = new Set<ReturnType<typeof setTimeout>>();
+				const putQueue: number[] = [];
+				let putInFlight: ReturnType<typeof setTimeout> | null = null;
 				const appliedOps = new Set<string>();
 				let disposed = false;
 
@@ -139,8 +141,11 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 						clearTimeout(readyTimer);
 						readyTimer = null;
 					}
-					for (const t of putTimers) clearTimeout(t);
-					putTimers.clear();
+					if (putInFlight) {
+						clearTimeout(putInFlight);
+						putInFlight = null;
+					}
+					putQueue.length = 0;
 
 					gw.dispose();
 
@@ -154,12 +159,27 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 				const surrenderAndCleanup = async (reason: string): Promise<void> => {
 					if (disposed) return;
 					ctx.log('reversi', `${reason} (game=${currentGame.id}); surrendering and cleaning up.`);
-					try {
-						gw.send('surrender');
-					} catch {
-						// ignore send errors during abort
-					}
+					const gameId = currentGame.id;
 					await cleanup();
+					try {
+						await ctx.client.api('reversi/surrender', { gameId });
+					} catch {
+						// ignore API errors during abort
+					}
+				};
+
+				const drainPutQueue = (expectedWorker: Worker) => {
+					if (putInFlight || disposed || worker !== expectedWorker) return;
+					const nextPos = putQueue.shift();
+					if (nextPos === undefined) return;
+					putInFlight = setTimeout(() => {
+						putInFlight = null;
+						if (disposed || worker !== expectedWorker) return;
+						const opId = Math.random().toString(36).slice(2);
+						appliedOps.add(opId);
+						gw.send('putStone', { pos: nextPos, id: opId });
+						drainPutQueue(expectedWorker);
+					}, putDelayMs);
 				};
 
 				// 設計書 §4.1: ストリーム再接続時は盤面不整合を防ぐため安全に Worker を terminate して片付ける
@@ -234,6 +254,11 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 							prevWorker.removeAllListeners();
 							void prevWorker.terminate().catch(() => {});
 						}
+						if (putInFlight) {
+							clearTimeout(putInFlight);
+							putInFlight = null;
+						}
+						putQueue.length = 0;
 
 						const currentWorker = new Worker(new URL('./worker.js', import.meta.url));
 						worker = currentWorker;
@@ -241,14 +266,8 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 							if (disposed || worker !== currentWorker) return;
 							clearThinkTimeout();
 							if (res.type === 'move') {
-								const timer = setTimeout(() => {
-									putTimers.delete(timer);
-									if (disposed || worker !== currentWorker) return;
-									const opId = Math.random().toString(36).slice(2);
-									appliedOps.add(opId);
-									gw.send('putStone', { pos: res.pos, id: opId });
-								}, putDelayMs);
-								putTimers.add(timer);
+								putQueue.push(res.pos);
+								drainPutQueue(currentWorker);
 							}
 						});
 						currentWorker.on('error', (err) => {
@@ -291,7 +310,8 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 						const oppName = formatOpponentName(opp, ctx.config.host, (s) => ctx.mfm.neutralize(s));
 
 						let text: string;
-						if (endGame.surrendered) {
+						const surrendered = endGame.surrenderedUserId ?? endGame.surrendered;
+						if (surrendered && surrendered !== ctx.account.id) {
 							text = isSettai()
 								? ctx.serifs.reversi.settaiButYouSurrendered(oppName)
 								: ctx.serifs.reversi.youSurrendered(oppName);

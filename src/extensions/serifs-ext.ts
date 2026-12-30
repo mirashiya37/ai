@@ -221,7 +221,18 @@ export const extSerifs = {
 	},
 
 	reversi: {
-		started: (name: string, strength: number) => `対局を${name}と始めました！ (強さ:${strength}) #aiReversi`,
+		started: (name: string, strength: number) => {
+			// 藍から見た強さで書く(選択画面の「かんたん」「むずかしい」は相手から見た難しさなので、あえて表記を変えている)
+			const strengthLabels: Record<number, string> = {
+				0: '接待',
+				2: 'やさしい',
+				3: 'ふつう',
+				4: 'つよい',
+				5: '藍の本気',
+			};
+			const difficulty = strengthLabels[strength] ?? 'えらー';
+			return `対局を${name}と始めました！ (強さ:${difficulty}) #aiReversi`;
+		},
 		startedSettai: (name: string) => `(${name}の接待を始めました) #aiReversi`,
 		iWon: (name: string) => `${name}に勝ちました♪ #aiReversi`,
 		iWonButSettai: (name: string) => `(${name}に接待で勝っちゃいました...) #aiReversi`,

@@ -81,11 +81,30 @@ export function createGameExtension(options: GameExtensionOptions = {}): GameExt
 
 	const reversiPolicy: ReversiPolicy = {
 		defaultStrength: 3,
+		parseStrength: (msg) => {
+			let strength: number | undefined = undefined;
+			if (msg.includes(['接待'])) {
+				strength = 0;
+			}
+			if (msg.includes(['簡単', 'かんたん', '易しい', 'やさしい', '手加減', 'easy', 'やさしく', '優しく'])) {
+				strength = 2;
+			}
+			if (msg.includes(['ふつう', '普通', 'normal'])) {
+				strength = 3;
+			}
+			if (msg.includes(['難しい', 'むずかしい', '死', '鬼', '地獄', 'hard', 'つよい', '強い', '強く', 'つよく'])) {
+				strength = 4;
+			}
+			if (msg.includes(['藍']) && msg.includes(['本気'])) {
+				strength = 5;
+			}
+			return strength;
+		},
 		formatPostText: (baseText) => (baseText.includes('#aiReversi') ? baseText : `${baseText} #aiReversi`),
 	};
 
 	const onGameWin = (event: GameWinEvent): void => {
-		if (!event.friend) return;
+		if (!event.friend || event.game === 'reversi') return;
 		event.friend.incLoveOncePerDay(event.game, 'lastWonAt');
 	};
 
