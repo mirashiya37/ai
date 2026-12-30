@@ -57,18 +57,16 @@ function renderChartCanvas(chart: ChartSpec, render: RenderService): Canvas {
 	const xAxisCount = firstDataset.data.length;
 	const seriesCount = chart.datasets.length;
 
-	let lowerBound = Infinity;
-	let upperBound = -Infinity;
+	let upperBound = 0;
 	for (let xAxis = 0; xAxis < xAxisCount; xAxis++) {
 		let v = 0;
 		for (let s = 0; s < seriesCount; s++) {
 			v += chart.datasets[s]?.data[xAxis] ?? 0;
 		}
 		if (v > upperBound) upperBound = v;
-		if (v < lowerBound) lowerBound = v;
 	}
 
-	const yAxisSteps = niceScale(lowerBound, upperBound, Y_AXIS_TICKS);
+	const yAxisSteps = niceScale(0, upperBound, Y_AXIS_TICKS);
 	const yAxisStepsMin = yAxisSteps[0] ?? 0;
 	const yAxisStepsMax = yAxisSteps[yAxisSteps.length - 1] ?? 1;
 	const yAxisRange = yAxisStepsMax - yAxisStepsMin || 1;

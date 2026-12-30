@@ -70,7 +70,7 @@ export function createChartModule(options: ChartModuleOptions = {}): AiModule<Bu
 						const values: number[] = [rng() * 1000];
 						for (let i = 1; i < limit; i++) {
 							const prev = values[i - 1] ?? 0;
-							values.push(prev + (rng() * diffRange * 2 - diffRange));
+							values.push(Math.max(0, prev + (rng() * diffRange * 2 - diffRange)));
 						}
 						datasets.push({ data: values });
 					}

@@ -691,3 +691,24 @@ test('aichat v1 互換回帰: contextHook 拒否時の履歴保持 & Grounding �
 		await h.runtime.stop();
 	}
 });
+
+test('A8: chart は lowerBound > 0 データと rng=0 の random チャートを正常描画する', async () => {
+	const render = createRenderService({ fontFamily: 'sans-serif' });
+	const png = renderChart({ title: 'フォロワー数', datasets: [{ data: [100, 110, 120] }] }, render);
+	assert.deepEqual(png.subarray(0, 8), PNG_SIG);
+
+	const h = createHarness();
+	try {
+		h.runtime.registerModule(createChartModule({ rng: () => 0 }));
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: ['chart'] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+		await h.sendMention('ch-a8', '@ai チャート');
+		assert.equal(h.uploads.length, 1);
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ch-a8'));
+	} finally {
+		await h.runtime.stop();
+	}
+});
