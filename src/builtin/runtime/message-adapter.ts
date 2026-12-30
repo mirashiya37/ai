@@ -46,7 +46,9 @@ export function isLeadingMentionTo(text: string, username: string, hostUrl: stri
 }
 
 export function stripLeadingMention(text: string, username: string, hostUrl: string): string {
-	return text.replace(buildLeadingMentionRegExp(username, hostUrl), '').trim();
+	const re = buildLeadingMentionRegExp(username, hostUrl);
+	if (!re.test(text)) return text.trim();
+	return text.replace(re, '').replace(/^[、，,\s]+/, '').trim();
 }
 
 /**

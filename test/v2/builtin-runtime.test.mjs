@@ -710,7 +710,7 @@ test('AiRuntime.logHealth: 1行のヘルスログにRSS・WS・morph・キャッ
 	}
 });
 
-test('A3 & A4: or() 正規表現・extractedText 統一・isLeadingMentionTo / stripLeadingMention・二重応答防止', async () => {
+test('or() 正規表現・extractedText 統一・isLeadingMentionTo / stripLeadingMention・二重応答防止', async () => {
 	// A3: or() の 0-9 / @host 対応
 	assert.equal(or('@ai2 /poll', ['/poll']), true);
 	assert.equal(or('@ai2@example.test /poll', ['/poll']), true);
@@ -728,7 +728,10 @@ test('A3 & A4: or() 正規表現・extractedText 統一・isLeadingMentionTo / s
 	assert.equal(stripLeadingMention('@AI hello', 'ai', 'https://example.test'), 'hello');
 	assert.equal(stripLeadingMention('@ai@example.test hello', 'ai', 'https://example.test'), 'hello');
 	assert.equal(stripLeadingMention('@aiこんにちは', 'ai', 'https://example.test'), 'こんにちは');
-	assert.equal(stripLeadingMention('@ai、リバーシ', 'ai', 'https://example.test'), '、リバーシ');
+	assert.equal(stripLeadingMention('@ai、リバーシ', 'ai', 'https://example.test'), 'リバーシ');
+	assert.equal(stripLeadingMention('@ai、たろうって呼んで', 'ai', 'https://example.test'), 'たろうって呼んで');
+	assert.equal(stripLeadingMention('@ai, hello', 'ai', 'https://example.test'), 'hello');
+	assert.equal(stripLeadingMention('、そのまま', 'ai', 'https://example.test'), '、そのまま');
 	assert.equal(stripLeadingMention('@ai!', 'ai', 'https://example.test'), '!');
 	assert.equal(stripLeadingMention('@ai@example.testこんにちは', 'ai', 'https://example.test'), 'こんにちは');
 	assert.equal(stripLeadingMention('@ai', 'ai', 'https://example.test'), '');
