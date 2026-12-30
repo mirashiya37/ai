@@ -740,6 +740,10 @@ test('chart は lowerBound > 0 データと rng=0 の random チャートを Y�
 		});
 		await new Promise((r) => setTimeout(r, 15));
 		await h.sendMention('ch-a8', '@ai チャート');
+		const deadline = Date.now() + 2000;
+		while (h.uploads.length < 1 && Date.now() < deadline) {
+			await new Promise((r) => setTimeout(r, 15));
+		}
 		assert.equal(h.uploads.length, 1);
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ch-a8'));
 		const nums2 = numericLabels(spy2.labels);
