@@ -127,7 +127,7 @@ function createHarness(options = {}) {
 		clock,
 		mfm: createMfmService(),
 		morph: options.morph ?? { tokenize: async () => [] },
-		render: createRenderService(),
+		render: options.render ?? createRenderService(),
 		llm: options.llm ?? new LlmService(),
 		emojiCatalog: new CustomEmojiCatalogService({ client, clock }),
 		extensions: options.extensions,
@@ -692,12 +692,46 @@ test('aichat v1 互換回帰: contextHook 拒否時の履歴保持 & Grounding �
 	}
 });
 
-test('A8: chart は lowerBound > 0 データと rng=0 の random チャートを正常描画する', async () => {
-	const render = createRenderService({ fontFamily: 'sans-serif' });
-	const png = renderChart({ title: 'フォロワー数', datasets: [{ data: [100, 110, 120] }] }, render);
-	assert.deepEqual(png.subarray(0, 8), PNG_SIG);
+test('chart は lowerBound > 0 データと rng=0 の random チャートを Y軸0起点・非負で描画する', async () => {
+	const makeSpyRender = () => {
+		const base = createRenderService({ fontFamily: 'sans-serif' });
+		const labels = [];
+		return {
+			labels,
+			service: {
+				fontFamily: base.fontFamily,
+				createCanvas: (w, h) => {
+					const canvas = base.createCanvas(w, h);
+					const origGetContext = canvas.getContext.bind(canvas);
+					canvas.getContext = (type, ...args) => {
+						const ctx = origGetContext(type, ...args);
+						if (type === '2d' && ctx) {
+							const origFillText = ctx.fillText.bind(ctx);
+							ctx.fillText = (text, ...rest) => {
+								labels.push(String(text));
+								return origFillText(text, ...rest);
+							};
+						}
+						return ctx;
+					};
+					return canvas;
+				},
+			},
+		};
+	};
 
-	const h = createHarness();
+	const numericLabels = (labels) =>
+		labels.filter((t) => /^-?\d+(?:\.\d+)?$/.test(t.trim())).map((t) => Number(t.trim()));
+
+	const spy1 = makeSpyRender();
+	const png = renderChart({ title: 'フォロワー数', datasets: [{ data: [100, 110, 120] }] }, spy1.service);
+	assert.deepEqual(png.subarray(0, 8), PNG_SIG);
+	const nums1 = numericLabels(spy1.labels);
+	assert.ok(nums1.length >= 2, `expected Y-axis labels, got: ${JSON.stringify(spy1.labels)}`);
+	assert.equal(Math.min(...nums1), 0);
+
+	const spy2 = makeSpyRender();
+	const h = createHarness({ render: spy2.service });
 	try {
 		h.runtime.registerModule(createChartModule({ rng: () => 0 }));
 		h.runtime.start({
@@ -708,6 +742,10 @@ test('A8: chart は lowerBound > 0 データと rng=0 の random チャートを
 		await h.sendMention('ch-a8', '@ai チャート');
 		assert.equal(h.uploads.length, 1);
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ch-a8'));
+		const nums2 = numericLabels(spy2.labels);
+		assert.ok(nums2.length >= 2, `expected Y-axis labels, got: ${JSON.stringify(spy2.labels)}`);
+		assert.equal(Math.min(...nums2), 0);
+		assert.ok(nums2.every((n) => n >= 0));
 	} finally {
 		await h.runtime.stop();
 	}

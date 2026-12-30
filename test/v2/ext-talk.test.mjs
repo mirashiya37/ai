@@ -599,7 +599,7 @@ test('talk-ext + master-nickname 結合: 起動直後コンテキスト・チャ
 	}
 });
 
-test('A7: parseAdanaTarget は @master さんのあだ名 / @master@host さんのあだ名 を master と判定する', () => {
+test('parseAdanaTarget は @master さんのあだ名 / @master@host さんのあだ名 を master と判定する', () => {
 	const opts = {
 		master: { username: 'master', names: ['マスター'], localHost: 'example.test' },
 	};

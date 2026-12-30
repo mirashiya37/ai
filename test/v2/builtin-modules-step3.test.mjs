@@ -630,7 +630,7 @@ test('guessing-game & kazutori 追加境界ケース: 中断(やめ)・お流れ
 	}
 });
 
-test('A1 & A2: reversi pageEvent/mentionHook の reversi/match 接続・二重開始防止・リモート URL', async () => {
+test('reversi pageEvent/mentionHook の reversi/match 接続・二重開始防止・リモート URL', async () => {
 	const gameObj = (id) => ({
 		id,
 		user1Id: 'bot',
@@ -705,7 +705,7 @@ test('A1 & A2: reversi pageEvent/mentionHook の reversi/match 接続・二重�
 	}
 });
 
-test('A2: reversi worker は終局の引き分け(winner=null)を負け(-score)ではなく0として評価する', async () => {
+test('reversi worker は終局の引き分け(winner=null)を負け(-score)ではなく0として評価する', async () => {
 	// 4x4 盤面: bot(黒)の合法手は pos=11 (引き分け: 新評価=0) と pos=2 (負け: 旧評価=-10800) の2手。
 	// 旧コード(引き分けを -10000 - whiteCount*100 扱い)では pos=2 が選ばれる。
 	const map = [
@@ -736,7 +736,7 @@ test('A2: reversi worker は終局の引き分け(winner=null)を負け(-score)�
 	assert.equal(res.pos, 11);
 });
 
-test('A6: guessing-game は 0〜100 を生成し、30分以内の重複開始をガード＆期限切れ後は再開始できる', async () => {
+test('guessing-game は 0〜100 を生成し、30分以内の重複開始をガード＆期限切れ後は再開始できる', async () => {
 	const h = createHarness();
 	try {
 		h.runtime.registerModule(createGuessingGameModule({ rng: () => 0.9999 }));
@@ -771,7 +771,7 @@ test('A6: guessing-game は 0〜100 を生成し、30分以内の重複開始を
 	}
 });
 
-test('A6: guessing-game は開始返信失敗時にセッションを ended に戻し、再開始できる', async () => {
+test('guessing-game は開始返信失敗時にセッションを ended に戻し、再開始できる', async () => {
 	const h = createHarness({
 		onApi: (endpoint) => {
 			if (endpoint === 'notes/create') {
