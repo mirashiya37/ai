@@ -3,6 +3,25 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2026.12.7
+
+不具合修正（upstream / v1 由来）
+
+- **リバーシ(`reversi`)**:
+  - `pageEvent` の呼び出し先を Misskey 最新版の `reversi/match` へ修正し、`mentionHook` / `pageEvent` / `invited` の戻り値(非 `null`)から対局セッションを開始するよう接続した(`activeGameIds` で同一対局の二重開始を防止)。
+  - リモート相手のプロフィール URL に `@host` を付与するよう修正した。
+  - Worker の終局評価で引き分け(`winner === null`)を負けと同じ負スコアではなく `0` として扱うよう修正した。
+- **ランタイム(`message-adapter` / `helpers` / `ai-runtime`)**:
+  - 冒頭メンション判定を否定先読み付き共通ヘルパー(`isLeadingMentionTo` / `stripLeadingMention`)へ統一し、大文字小文字無視・`@ai_chan` や他ホスト除外・`@aiこんにちは` 等の許可・`mention`/`reply` 二重応答防止を実装した。
+  - メンションを除去した直後の区切り(`、` `，` `,` と空白)も除去するよう修正した。
+  - `or()` のユーザー名正規表現の `0-1` タイポと `@host` 非対応を修正し、`BuiltinMessage.includes` / `or` がメンション除去後の `extractedText` を参照するよう統一した。
+- **トーク・あだ名(`talk` / `talk-ext`)**:
+  - `(.+?)だから(褒|ほ)めて` の応答を `erait.specify2`(「〜でえらいです！」)へ修正した。
+  - `isMasterTarget` を敬称込みの `target.name` ではなく `target.base` 比較へ修正した。
+- **数当て・チャート(`guessing-game` / `chart`)**:
+  - 数当ての秘密の数を `0〜100`(`Math.floor(rng() * 101)`)へ修正し、投稿・チャットを問わず最終更新から30分以内の重複開始をガード(期限切れ・開始返信失敗時は終了扱いに遷移)するよう修正した。
+  - チャートの Y 軸目盛りを `0` 始まりに統一し、ランダムチャートの値を `0` 以上にクランプした。
+
 ## 2026.12.6
 
 不具合修正（v1 挙動準拠）

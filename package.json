@@ -1,5 +1,5 @@
 {
-	"_v": "2026.12.6",
+	"_v": "2026.12.7",
 	"type": "module",
 	"main": "./built/index.js",
 	"engines": {
