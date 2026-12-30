@@ -10,6 +10,7 @@ import {
 import { choosePool } from '../../builtin/runtime/index.js';
 import {
 	extractQueryTerms,
+	filterCatalogForOutput,
 	formatCustomEmojiPromptSection,
 	pickCustomEmojisForPrompt,
 	type TokenizeLike,
@@ -424,22 +425,27 @@ function normalizeGeminiNoteBody(
 
 	const parts: string[] = [];
 	const visibleParts: string[] = [];
-	for (const node of nodes) {
-		if (node.type === 'emojiCode') {
-			const entry = lookupCustomEmoji(allowedEmojiCatalog, node.props.name);
-			if (entry && !entry.isSensitive) {
-				parts.push(`:${entry.name}:`);
+	const walk = (list: mfm.MfmNode[]): void => {
+		for (const node of list) {
+			if (node.type === 'emojiCode') {
+				const entry = lookupCustomEmoji(allowedEmojiCatalog, node.props.name);
+				if (entry && !entry.isSensitive) {
+					parts.push(`:${entry.name}:`);
+				}
+			} else if (node.type === 'text') {
+				const safe = neutralizeMfm(node.props.text);
+				parts.push(safe);
+				visibleParts.push(safe);
+			} else if ('children' in node && Array.isArray(node.children)) {
+				walk(node.children);
+			} else {
+				const safe = neutralizeMfm(mfm.toString([node]));
+				parts.push(safe);
+				visibleParts.push(safe);
 			}
-		} else if (node.type === 'text') {
-			const safe = neutralizeMfm(node.props.text);
-			parts.push(safe);
-			visibleParts.push(safe);
-		} else {
-			const safe = neutralizeMfm(mfm.toString([node]));
-			parts.push(safe);
-			visibleParts.push(safe);
 		}
-	}
+	};
+	walk(nodes);
 
 	const text = parts.join('').replace(/\s+/g, ' ').trim();
 	const visibleText = visibleParts.join('').replace(/\s+/g, ' ').trim();
@@ -552,9 +558,16 @@ export async function generateGeminiNote(opts: {
 			timeoutMs: REQUEST_TIMEOUT_MS,
 		});
 
-		const sanitized = sanitizeGeminiNote(res.text, opts.customEmojiCatalog);
+		const outputCatalog =
+			opts.customEmojiCatalog != null
+				? filterCatalogForOutput(opts.customEmojiCatalog, {
+						categories: opts.customEmojiCategories,
+						ignoredCategories: opts.customEmojiIgnoredCategories,
+					})
+				: null;
+		const sanitized = sanitizeGeminiNote(res.text, outputCatalog);
 		if (sanitized == null) {
-			const { text: normalized, visibleLength } = normalizeGeminiNoteBody(res.text, opts.customEmojiCatalog);
+			const { text: normalized, visibleLength } = normalizeGeminiNoteBody(res.text, outputCatalog);
 			const reason = normalized.length === 0 || visibleLength === 0 ? 'empty' : 'too_long';
 			opts.log?.(`Gemini noting skipped (${reason}, finishReason=${res.finishReason ?? 'unknown'})`);
 			return null;

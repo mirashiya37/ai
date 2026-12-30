@@ -1,9 +1,11 @@
 import * as mfm from 'mfm-js';
 import {
+	filterOutputEmojis,
 	lookupCustomEmoji,
 	normalizeForEmojiMatch,
 	type CustomEmojiCatalog,
 	type CustomEmojiEntry,
+	type EmojiCategoryFilter,
 	type MorphTokenizeOptions,
 } from '../../core/index.js';
 
@@ -216,6 +218,24 @@ export function buildInputCustomEmojiHints(
 
 	if (descriptions.length === 0) return '';
 	return `相手の投稿に含まれるカスタム絵文字の意味: ${descriptions.join(' / ')}`;
+}
+
+/**
+ * 出力カテゴリフィルタを適用した CustomEmojiCatalog を構築する。
+ */
+export function filterCatalogForOutput(
+	catalog: CustomEmojiCatalog,
+	filter?: EmojiCategoryFilter,
+): CustomEmojiCatalog {
+	const safe = filterOutputEmojis(catalog, filter);
+	const byExact = new Map<string, CustomEmojiEntry>();
+	const byLower = new Map<string, CustomEmojiEntry>();
+	for (const entry of safe) {
+		byExact.set(entry.name, entry);
+		const lower = entry.name.toLowerCase();
+		if (!byLower.has(lower)) byLower.set(lower, entry);
+	}
+	return { all: safe, safe, byExact, byLower };
 }
 
 /**

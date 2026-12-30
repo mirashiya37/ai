@@ -11,6 +11,7 @@ import { getLearnedKeywords } from '../vocabulary-ext/gen-item-with-keyword.js';
 import {
 	buildInputCustomEmojiHints,
 	extractQueryTerms,
+	filterCatalogForOutput,
 	formatCustomEmojiPromptSection,
 	pickCustomEmojisForPrompt,
 	stripUnknownCustomEmojis,
@@ -214,7 +215,11 @@ export function createLlmExtension(
 			if (!extConfig.geminiCustomEmojiEnabled) return replyText;
 			const catalog = await ctx.emojiCatalog.getCatalog();
 			if (!catalog) return replyText;
-			const stripped = stripUnknownCustomEmojis(replyText, catalog);
+			const outputCatalog = filterCatalogForOutput(catalog, {
+				categories: extConfig.geminiCustomEmojiCategories,
+				ignoredCategories: extConfig.geminiCustomEmojiIgnoredCategories,
+			});
+			const stripped = stripUnknownCustomEmojis(replyText, outputCatalog);
 			return stripped.trim().length > 0 ? stripped : '';
 		},
 	};

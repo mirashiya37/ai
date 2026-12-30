@@ -33,6 +33,7 @@ import {
 	pickHintKeywords,
 	mergeRecentNotesForPrompt,
 	sanitizeGeminiNote,
+	generateGeminiNote,
 	createLlmExtension,
 	DEFAULT_NOTING_TIPS_RATE,
 	isNotingTipsActiveHour,
@@ -576,4 +577,44 @@ test('llm-ext/noting-tips: notingPolicy.buildNote での時間帯制御・KV履�
 	} finally {
 		await run2.runtime.stop();
 	}
+});
+
+test('llm-ext: B7 ネストMFM内カスタム絵文字保持 & B8 出力チェックへのカテゴリフィルタ適用', async () => {
+	const catalog = buildCustomEmojiCatalog([
+		{ name: 'ok_emoji', category: 'general', aliases: ['ok'], isSensitive: false },
+		{ name: 'ng_emoji', category: 'blocked', aliases: ['ng'], isSensitive: false },
+	]);
+
+	// B7: sanitizeGeminiNote がネストした MFM (**bold :ok_emoji:** / > quote) 内の正当な絵文字を保持
+	const sanitized = sanitizeGeminiNote('**わーい :ok_emoji:**\n> 引用 :ok_emoji:\n今日も楽しい :unknown:', catalog);
+	assert.equal(sanitized, 'わーい :ok_emoji:引用 :ok_emoji:今日も楽しい');
+
+	// B8: aichatPolicy.postProcessReply が除外カテゴリ絵文字を除去
+	const llmExt = createLlmExtension({
+		geminiModel: DEFAULT_GEMINI_MODEL,
+		geminiProModel: DEFAULT_GEMINI_PRO_MODEL,
+		geminiCustomEmojiEnabled: true,
+		geminiCustomEmojiCategories: [],
+		geminiCustomEmojiIgnoredCategories: ['blocked'],
+		aichatLocalOnly: false,
+		notingGeminiEnabled: true,
+		notingGeminiRate: 1.0,
+		notingGeminiPrompt: undefined,
+	});
+	const clock = new FakeJstClock(Date.parse('2026-04-20T12:00:00+09:00'));
+	const fakeCtx = {
+		emojiCatalog: { async getCatalog() { return catalog; } },
+	};
+	const processed = await llmExt.aichatPolicy.postProcessReply('テスト :ok_emoji: :ng_emoji:', fakeCtx);
+	assert.equal(processed, 'テスト :ok_emoji: ');
+
+	// B8: generateGeminiNote も除外カテゴリ絵文字を出力から除去
+	const noteText = await generateGeminiNote({
+		llm: { async generateContent() { return { text: 'いい天気 :ok_emoji: :ng_emoji:', finishReason: 'STOP', raw: {} }; } },
+		apiKey: 'k',
+		now: new Date(clock.nowMs()),
+		customEmojiCatalog: catalog,
+		customEmojiIgnoredCategories: ['blocked'],
+	});
+	assert.equal(noteText, 'いい天気 :ok_emoji:');
 });
