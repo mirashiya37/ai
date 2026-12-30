@@ -65,7 +65,16 @@ export function createCheckCustomEmojisModule(
 					cursor = nextCursor;
 
 					if (collected.length >= maxFetch) {
-						hasMore = true;
+						try {
+							const rest = await ctx.client.api<AdminEmojiItem[]>('admin/emoji/list', {
+								sinceId: cursor,
+								limit: 1,
+							});
+							hasMore = Array.isArray(rest) && rest.length > 0;
+						} catch (err) {
+							ctx.log('check-custom-emojis', `Failed to probe remaining emojis: ${String(err)}`);
+							hasMore = false;
+						}
 						break;
 					}
 					await sleepFn(50);
@@ -124,10 +133,16 @@ export function createCheckCustomEmojisModule(
 						const text = ctx.serifs.checkCustomEmojis.postOnce(serverName, emojis.length, body) + pageSuffix;
 
 						if (msg?.isChat) {
-							await msg.reply(text);
+							const created = (await msg.reply(text)) as Note | undefined;
+							if (!created) {
+								throw new Error('Failed to send custom emoji check chat reply');
+							}
 						} else if (msg && page === 0) {
 							const created = (await msg.reply(text)) as Note | undefined;
-							prevNoteId = created?.id;
+							if (!created?.id) {
+								throw new Error('Failed to send first custom emoji check reply');
+							}
+							prevNoteId = created.id;
 						} else {
 							const created = await ctx.post({
 								text,
@@ -154,6 +169,7 @@ export function createCheckCustomEmojisModule(
 			const hour = ctx.extensions.scheduleOverrides?.['check-custom-emojis.daily'] ?? 23;
 			ctx.scheduler.registerDailyJob('check-custom-emojis.daily', {
 				hour,
+				retryLimit: 0,
 				// 移行互換: 旧 moduleData のモジュール名は checkCustomEmojis
 				legacyKey: { module: 'checkCustomEmojis', field: 'lastPosted' },
 				onRun: () => runCheck(undefined),

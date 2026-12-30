@@ -27,6 +27,7 @@ import {
 import { createGameExtension } from '../../built/extensions/game-ext/index.js';
 import { createPollExtension } from '../../built/extensions/poll-ext/index.js';
 import { splitEmojis, createMiscExtension } from '../../built/extensions/misc-ext/index.js';
+import { extSerifs } from '../../built/extensions/serifs-ext.js';
 
 function createFakeWsFactory() {
 	const sockets = [];
@@ -735,8 +736,53 @@ test('misc-ext: check-custom-emojis 20件CW分割＆権限エラー通知・emoj
 			await miscExt.emojiReactPolicy.resolveReaction({ ...baseNote, text: '$[blur ぴざ]' }, null, capturedCtx),
 			null,
 		);
+		// 4. じゃんけん絵文字は未登録 :xxx: と共存しても immediate: true を返す
+		assert.deepEqual(
+			await miscExt.emojiReactPolicy.resolveReaction({ ...baseNote, text: ':unknown: ✊' }, null, capturedCtx),
+			{ reaction: '🖐', immediate: true },
+		);
+
+		// 5. 1ページ目の msg.reply() が undefined の場合は例外で中断する
+		await assert.rejects(
+			() =>
+				miscExt.checkEmojisPolicy.postNewEmojis(emojis25, capturedCtx, {
+					hasMore: false,
+					msg: { isChat: false, visibility: 'public', userId: 'u1', reply: async () => undefined },
+				}),
+			/Failed to send first custom emoji check reply/,
+		);
 	} finally {
 		await runtime.stop();
 		db.close();
 	}
+});
+
+test('game-ext v1 互換回帰: parseStrength 後勝ち順(接待含む) & onGameWin リバーシ二重加算抑止', () => {
+	const gameExt = createGameExtension();
+	const makeMsg = (text) => ({
+		includes: (words) => words.some((w) => text.includes(w)),
+	});
+	assert.equal(gameExt.reversiPolicy.parseStrength(makeMsg('接待リバーシ'), null), 0);
+	assert.equal(gameExt.reversiPolicy.parseStrength(makeMsg('かんたんなリバーシ'), null), 2);
+	assert.equal(gameExt.reversiPolicy.parseStrength(makeMsg('ふつうのリバーシ'), null), 3);
+	assert.equal(gameExt.reversiPolicy.parseStrength(makeMsg('つよいリバーシ'), null), 4);
+	assert.equal(gameExt.reversiPolicy.parseStrength(makeMsg('藍の本気でリバーシ'), null), 5);
+	// 後勝ち順: 接待と難しいが両方含まれる場合は 4
+	assert.equal(gameExt.reversiPolicy.parseStrength(makeMsg('接待だけど難しいリバーシ'), null), 4);
+	// 該当語なしは undefined(既存の保存値を消さない)
+	assert.equal(gameExt.reversiPolicy.parseStrength(makeMsg('リバーシしよう'), null), undefined);
+
+	// onGameWin は reversi では親愛度を加算しない
+	let incCalled = 0;
+	gameExt.onGameWin({ game: 'reversi', userId: 'u1', friend: { incLoveOncePerDay: () => { incCalled++; } } }, null);
+	assert.equal(incCalled, 0);
+	gameExt.onGameWin({ game: 'kazutori', userId: 'u1', friend: { incLoveOncePerDay: () => { incCalled++; } } }, null);
+	assert.equal(incCalled, 1);
+
+	// 対局開始セリフの強さ表記(日本語ラベル)
+	assert.ok(extSerifs.reversi.started('Alice', 0).includes('(強さ:接待)'));
+	assert.ok(extSerifs.reversi.started('Alice', 2).includes('(強さ:やさしい)'));
+	assert.ok(extSerifs.reversi.started('Alice', 3).includes('(強さ:ふつう)'));
+	assert.ok(extSerifs.reversi.started('Alice', 4).includes('(強さ:つよい)'));
+	assert.ok(extSerifs.reversi.started('Alice', 5).includes('(強さ:藍の本気)'));
 });

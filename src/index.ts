@@ -92,7 +92,10 @@ export async function bootV2(options: BootV2Options = {}): Promise<AiRuntime> {
 		const emojiCatalog = new CustomEmojiCatalogService({
 			fetchEmojis: async () => {
 				const res = await client.api<{ emojis?: RawMisskeyEmoji[] }>('emojis', {});
-				return Array.isArray(res?.emojis) ? res.emojis : [];
+				if (!Array.isArray(res?.emojis)) {
+					throw new Error('Unexpected emojis API response');
+				}
+				return res.emojis;
 			},
 			clock,
 			logger: logLine,

@@ -76,11 +76,17 @@ export function createEmojiReactModule(options: EmojiReactModuleOptions = {}): A
 
 				void (async () => {
 					try {
-						const finalReaction = policy?.resolveReaction
+						const resolved = policy?.resolveReaction
 							? await policy.resolveReaction(note, detected?.reaction ?? null, ctx)
 							: (detected?.reaction ?? null);
-						if (!finalReaction) return;
-						sendReaction(note.id, finalReaction, detected?.immediate ?? false);
+						if (!resolved) return;
+						const reaction = typeof resolved === 'string' ? resolved : resolved.reaction;
+						const immediate =
+							typeof resolved === 'string'
+								? (detected?.immediate ?? false)
+								: (resolved.immediate ?? detected?.immediate ?? false);
+						if (!reaction) return;
+						sendReaction(note.id, reaction, immediate);
 					} catch (err) {
 						ctx.log('emoji-react', `Failed resolving reaction for ${note.id}: ${String(err)}`);
 					}

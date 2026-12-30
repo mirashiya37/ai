@@ -93,6 +93,9 @@ export function createMiscExtension(options: MiscExtensionOptions = {}): MiscExt
 				let posted: Note | undefined;
 				if (i === 0 && msg && !msg.isChat) {
 					posted = (await msg.reply(text, { cw })) as Note | undefined;
+					if (!posted?.id) {
+						throw new Error('Failed to send first custom emoji check reply');
+					}
 				} else {
 					posted = await ctx.post({
 						text,
@@ -152,12 +155,12 @@ export function createMiscExtension(options: MiscExtensionOptions = {}): MiscExt
 				const first = emojis[0]!;
 				switch (first) {
 					case '✊':
-						return '🖐';
+						return { reaction: '🖐', immediate: true };
 					case '✌':
-						return '✊';
+						return { reaction: '✊', immediate: true };
 					case '🖐':
 					case '✋':
-						return '✌';
+						return { reaction: '✌', immediate: true };
 					default:
 						return first;
 				}

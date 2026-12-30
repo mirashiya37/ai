@@ -101,8 +101,13 @@ export interface CheckEmojisPolicy {
 	readonly onPermissionError?: ((err: unknown, ctx: BuiltinModuleContext, msg?: BuiltinMessage) => Promise<void> | void) | undefined;
 }
 
+export type EmojiReactResolution =
+	| string
+	| { readonly reaction: string; readonly immediate?: boolean | undefined }
+	| null;
+
 export interface EmojiReactPolicy {
-	readonly resolveReaction?: ((note: Note, defaultReaction: string | null, ctx: BuiltinModuleContext) => Promise<string | null> | string | null) | undefined;
+	readonly resolveReaction?: ((note: Note, defaultReaction: string | null, ctx: BuiltinModuleContext) => Promise<EmojiReactResolution> | EmojiReactResolution) | undefined;
 }
 
 export interface KazutoriPolicy {
