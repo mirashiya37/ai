@@ -159,6 +159,20 @@ test('Scheduler: 10月12日(新形式 2026-10-12)の実行記録が11月12日(�
 		clock.setMs(Date.parse('2026-11-12T22:00:00+09:00'));
 		await scheduler.tickDailyJobs();
 		assert.equal(runs, 2);
+
+		// keyword の旧 lastForgotOn (YYYY/M1/D 形式) でも移行当日の重複実行を抑止する
+		let forgotRuns = 0;
+		kv.set('moduleData', 'keyword', { module: 'keyword', data: { lastForgotOn: '2026/11/12' } }, clock.nowMs());
+		clock.setMs(Date.parse('2026-11-12T00:15:00+09:00'));
+		scheduler.registerDailyJob('keyword.daily-forget-and-report', {
+			hour: 0,
+			legacyKey: { module: 'keyword', field: 'lastForgotOn' },
+			onRun: () => {
+				forgotRuns++;
+			},
+		});
+		await scheduler.tickDailyJobs();
+		assert.equal(forgotRuns, 0);
 	} finally {
 		db.close();
 	}

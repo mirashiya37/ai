@@ -295,3 +295,20 @@ test('migrateFromLegacy: 同一ユーザーの10件以上のコンテキスト�
 		db.close();
 	}
 });
+
+test('migrateFromLegacy: v1 の guessingGame を contexts.module と friends.perModulesData で guessing-game へ変換する', () => {
+	const db = openDatabase({ filePath: ':memory:' });
+	try {
+		const memoryJson = makeLegacyMemoryJson({
+			contexts: [{ isChat: false, noteId: 'g-note-1', module: 'guessingGame', key: 'u1' }],
+			friends: [{ userId: 'u1', name: 'Alice', love: 2, perModulesData: { guessingGame: { lastWonAt: '2026/12/20' } } }],
+		});
+		migrateFromLegacy(db, { memoryJsonText: memoryJson, nowMs: 1000 });
+		const repos = createRepositories(db);
+		assert.equal(repos.contexts.findByNoteId('g-note-1')?.module, 'guessing-game');
+		assert.deepEqual(repos.friends.getByUserId('u1')?.perModulesData['guessing-game'], { lastWonAt: '2026/12/20' });
+		assert.equal(repos.friends.getByUserId('u1')?.perModulesData.guessingGame, undefined);
+	} finally {
+		db.close();
+	}
+});

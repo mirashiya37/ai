@@ -306,6 +306,13 @@ export function migrateFromLegacy(
 				}
 			}
 
+			const rawPerModulesData = isPlainRecord(clean.perModulesData) ? { ...clean.perModulesData } : {};
+			if ('guessingGame' in rawPerModulesData) {
+				if (!('guessing-game' in rawPerModulesData)) {
+					rawPerModulesData['guessing-game'] = rawPerModulesData.guessingGame;
+				}
+				delete rawPerModulesData.guessingGame;
+			}
 			repos.friends.upsert({
 				userId: doc.userId,
 				name: typeof clean.name === 'string' ? clean.name : null,
@@ -315,7 +322,7 @@ export function migrateFromLegacy(
 						? clean.reversiStrength
 						: null,
 				married: Boolean(clean.married),
-				perModulesData: isPlainRecord(clean.perModulesData) ? clean.perModulesData : {},
+				perModulesData: rawPerModulesData,
 				userCache: isPlainRecord(clean.user) ? clean.user : {},
 				extra,
 				updatedAt: nowMs,
@@ -378,7 +385,7 @@ export function migrateFromLegacy(
 			const delay = typeof doc.delay === 'number' && Number.isFinite(doc.delay) ? doc.delay : 0;
 			repos.timers.upsert({
 				id: doc.id,
-				module: doc.module,
+				module: doc.module === 'guessingGame' ? 'guessing-game' : doc.module,
 				fireAt: insertedAt + delay,
 				payload: doc.data ?? null,
 				createdAt: insertedAt,
@@ -405,7 +412,7 @@ export function migrateFromLegacy(
 				isChat: Boolean(doc.isChat),
 				noteId: typeof doc.noteId === 'string' ? doc.noteId : null,
 				userId: typeof doc.userId === 'string' ? doc.userId : null,
-				module: doc.module,
+				module: doc.module === 'guessingGame' ? 'guessing-game' : doc.module,
 				key: typeof doc.key === 'string' ? doc.key : null,
 				data: doc.data,
 				expiresAt: null,

@@ -179,11 +179,13 @@ export class Scheduler {
 		if (recorded === dateKey) {
 			return true;
 		}
-		// 旧 moduleData は旧形式(YYYY-M0-D)のみと比較
+		// 旧 moduleData は旧形式(YYYY-M0-D および keyword の YYYY/M1/D)と比較
 		if (job.legacyKey) {
 			const modDoc = this.kv.get<{ data?: Record<string, unknown> }>('moduleData', job.legacyKey.module);
 			const legacyVal = modDoc?.data?.[job.legacyKey.field];
-			if (legacyVal === legacyDateKey) {
+			const p = this.clock.jstParts();
+			const slashDateKey = `${p.year}/${p.month1}/${p.day}`;
+			if (legacyVal === legacyDateKey || legacyVal === slashDateKey) {
 				return true;
 			}
 		}
