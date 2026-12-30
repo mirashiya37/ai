@@ -172,7 +172,7 @@ function isMasterTarget(target: AdanaTargetWord, master: AdanaMasterNames): bool
 		const local =
 			target.host == null ||
 			(master.localHost != null && target.host.toLowerCase() === master.localHost.toLowerCase());
-		return local && target.name.toLowerCase() === master.username.toLowerCase();
+		return local && target.base.toLowerCase() === master.username.toLowerCase();
 	}
 	return master.names.includes(target.name) || master.names.includes(target.base);
 }

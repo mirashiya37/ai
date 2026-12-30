@@ -598,3 +598,12 @@ test('talk-ext + master-nickname 結合: 起動直後コンテキスト・チャ
 		db.close();
 	}
 });
+
+test('A7: parseAdanaTarget は @master さんのあだ名 / @master@host さんのあだ名 を master と判定する', () => {
+	const opts = {
+		master: { username: 'master', names: ['マスター'], localHost: 'example.test' },
+	};
+	assert.deepEqual(parseAdanaTarget('@master さんのあだ名', opts), { kind: 'master' });
+	assert.deepEqual(parseAdanaTarget('@master@example.test さんのあだ名', opts), { kind: 'master' });
+	assert.notDeepEqual(parseAdanaTarget('@master@other.test さんのあだ名', opts), { kind: 'master' });
+});
