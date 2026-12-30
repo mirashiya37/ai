@@ -90,7 +90,7 @@ export function createTalkModule(options: TalkModuleOptions = {}): AiModule<Buil
 				const match3 = msg.extractedText.match(/(.+?)だから(褒|ほ)めて/);
 				if (match3?.[1]) {
 					const thing = ctx.mfm.neutralize(match3[1]);
-					void msg.reply(getSerif(ctx.serifs.core.erait.specify(thing, msg.friend.name), rng));
+					void msg.reply(getSerif(ctx.serifs.core.erait.specify2(thing, msg.friend.name), rng));
 					return true;
 				}
 

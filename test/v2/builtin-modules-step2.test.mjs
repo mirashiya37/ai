@@ -212,6 +212,13 @@ test('talk: 挨拶(1日1回親愛度UP)・erait MFM無害化・hugクールダ�
 		assert.ok(eraitCall);
 		assert.ok(!eraitCall.body.text.includes('@evil '));
 
+		// erait (A5): 「〜だから褒めて」は erait.specify2（「〜でえらい」）を使う
+		await h.sendMention('t3b', '@ai 元気だから褒めて');
+		const erait2Call = h.apiCalls.find((c) => c.endpoint === 'notes/create' && c.body.replyId === 't3b');
+		assert.ok(erait2Call);
+		assert.ok(erait2Call.body.text.includes('元気でえらい'));
+		assert.ok(!erait2Call.body.text.includes('元気てえらい'));
+
 		// hug: 1分以内の2回目は返信しない
 		await h.sendMention('t4', '@ai ぎゅ');
 		await h.sendMention('t5', '@ai ぎゅ');
