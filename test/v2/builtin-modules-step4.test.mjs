@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
@@ -96,7 +97,7 @@ function createHarness(options = {}) {
 		account: { id: 'bot', name: '藍', username: 'ai', host: null },
 		version: '2.0.0-base',
 		config: {
-			host: 'https://example.test',
+			host: options.host ?? 'https://example.test',
 			wsUrl: 'wss://example.test',
 			apiUrl: 'https://example.test/api',
 			i: 't',
@@ -534,6 +535,158 @@ test('aichat: normalizeGeminiModelName 単体テスト & checkAccess 拒否時�
 		await h.sendMention('ac-deny', '@ai aichat こんにちは');
 		assert.equal(fallbackCalled, false, 'checkAccess with reply must stop fallback to prevent double reply');
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text === 'ローカル限定です'));
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('aichat v1 互換回帰: contextHook 拒否時の履歴保持 & Grounding 空本文/絵文字除去分離', async () => {
+	let denyAccess = false;
+	const llm = new LlmService({
+		fetchFn: async () =>
+			new Response(
+				JSON.stringify({
+					candidates: [
+						{
+							content: { parts: [{ text: ':unknown_emoji:' }] },
+							finishReason: 'STOP',
+							groundingMetadata: {
+								groundingChunks: [{ web: { uri: 'https://example.test/doc', title: '資料 :keep_me:' } }],
+								webSearchQueries: ['テスト'],
+							},
+						},
+					],
+				}),
+				{ status: 200 },
+			),
+	});
+	const h = createHarness({
+		geminiProApiKey: 'test-key-secret',
+		llm,
+		extensions: {
+			aichatPolicy: {
+				checkAccess: () =>
+					denyAccess ? { allowed: false, reply: 'ローカル限定です' } : { allowed: true },
+				postProcessReply: (text) => text.replace(/:unknown_emoji:/g, ''),
+			},
+		},
+		onApi: (ep, body) => {
+			if (ep === 'notes/conversation') {
+				if (body.noteId === 'ac-remote') {
+					return new Response(JSON.stringify([{ id: 'bot-keep' }]), { status: 200 });
+				}
+				return new Response(JSON.stringify([]), { status: 200 });
+			}
+			if (ep === 'notes/show') {
+				return new Response(JSON.stringify({ id: body.noteId, files: [] }), { status: 200 });
+			}
+			return undefined;
+		},
+	});
+	try {
+		h.runtime.registerModule(createAiChatModule());
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: [], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+
+		// 1. contextHook で拒否された場合、購読と履歴が保持される
+		h.repos.aichat.upsert({
+			postId: 'bot-keep',
+			userId: 'u1',
+			type: 'gemini',
+			fromMention: true,
+			api: 'gemini-2.5-flash',
+			grounding: false,
+			history: [{ role: 'user', content: '前の話' }],
+			createdAt: h.clock.nowMs(),
+		});
+		h.repos.contexts.upsert({
+			id: 'ctx-keep',
+			isChat: false,
+			noteId: 'bot-keep',
+			userId: null,
+			module: 'aichat',
+			key: 'bot-keep',
+			data: undefined,
+			expiresAt: null,
+			createdAt: h.clock.nowMs(),
+		});
+		denyAccess = true;
+		await h.sendMention('ac-remote', '@ai 割り込み', { replyId: 'bot-keep' });
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.text === 'ローカル限定です'));
+		assert.ok(h.repos.aichat.getByPostId('bot-keep'), 'history must be preserved when rejected');
+		assert.ok(h.repos.contexts.findByNoteId('bot-keep'), 'context must be preserved when rejected');
+
+		// 2. 本文が postProcessReply 後に空なら Grounding リンクだけで投稿せずエラー返信する
+		denyAccess = false;
+		await h.sendMention('ac-empty-grounding', '@ai aichat ggg 調べて');
+		assert.ok(
+			h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ac-empty-grounding' && !c.body.text.includes('参考(1)')),
+			'grounding suffix must not be appended to empty processed body',
+		);
+
+		// 3. URL プレビュー補足(通常 / sensitive / 失敗)が systemInstruction に入る
+		const seenSys = [];
+		const previewLlm = new LlmService({
+			fetchFn: async (_url, init) => {
+				const body = JSON.parse(String(init.body));
+				seenSys.push(body.systemInstruction?.parts?.[0]?.text ?? '');
+				return new Response(
+					JSON.stringify({ candidates: [{ content: { parts: [{ text: 'URL確認OK' }] }, finishReason: 'STOP' }] }),
+					{ status: 200 },
+				);
+			},
+		});
+		const previewMap = new Map([
+			['https://ok.example/a', { url: 'https://ok.example/a', sitename: 'OKサイト', title: '記事タイトル', description: '記事説明', sensitive: false }],
+			['https://nsfw.example/b', { url: 'https://nsfw.example/b', sitename: 'NSFWサイト', title: '秘密タイトル', description: '秘密説明', sensitive: true }],
+		]);
+		const previewServer = http.createServer((req, res) => {
+			const parsed = new URL(req.url ?? '/', 'http://127.0.0.1');
+			const target = parsed.searchParams.get('url');
+			if (parsed.pathname === '/url' && target && previewMap.has(target)) {
+				res.writeHead(200, { 'content-type': 'application/json' });
+				res.end(JSON.stringify(previewMap.get(target)));
+				return;
+			}
+			res.writeHead(502);
+			res.end('bad gateway');
+		});
+		await new Promise((resolve) => previewServer.listen(0, '127.0.0.1', resolve));
+		const addr = previewServer.address();
+		const previewHost = `http://127.0.0.1:${addr.port}`;
+		try {
+			const hUrl = createHarness({
+				host: previewHost,
+				geminiProApiKey: 'test-key-secret',
+				llm: previewLlm,
+				onApi: (ep, body) => {
+					if (ep === 'notes/conversation') return new Response(JSON.stringify([]), { status: 200 });
+					if (ep === 'notes/show') return new Response(JSON.stringify({ id: body.noteId, files: [] }), { status: 200 });
+					return undefined;
+				},
+			});
+			try {
+				hUrl.runtime.registerModule(createAiChatModule());
+				hUrl.runtime.start({
+					stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: [], POST_TALK_FEATURE: [] },
+					passiveOnly: [],
+				});
+				await new Promise((r) => setTimeout(r, 15));
+				await hUrl.sendMention('ac-url-ok', '@ai aichat https://ok.example/a とは');
+				await hUrl.sendMention('ac-url-nsfw', '@ai aichat https://nsfw.example/b とは');
+				await hUrl.sendMention('ac-url-err', '@ai aichat https://err.example/c とは');
+				assert.ok(seenSys[0]?.includes('記事タイトル') && seenSys[0]?.includes('記事説明'));
+				assert.ok(seenSys[1]?.includes('NSFWサイト') && !seenSys[1]?.includes('秘密タイトル'));
+				assert.ok(seenSys[2]?.includes('URLは無効でした'));
+			} finally {
+				await hUrl.runtime.stop();
+			}
+		} finally {
+			previewServer.close();
+		}
 	} finally {
 		await h.runtime.stop();
 	}

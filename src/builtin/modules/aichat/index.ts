@@ -114,6 +114,60 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 				return out;
 			};
 
+			const fetchUrlPreviewContext = async (question: string): Promise<string> => {
+				const urlexp = /(https?:\/\/[a-zA-Z0-9!?/+_~=:;.,*&@#$%'-]+)/g;
+				const matches = [...question.matchAll(urlexp)];
+				if (matches.length === 0) return '';
+
+				const baseUrl = ctx.config.host.replace(/\/$/, '');
+				let extra = '';
+				for (const match of matches) {
+					const targetUrl = match[0]!;
+					ctx.log('aichat', `URL: ${targetUrl}`);
+					let preview: {
+						url?: string;
+						sitename?: string;
+						title?: string;
+						description?: string;
+						sensitive?: boolean;
+					} | null = null;
+					try {
+						const previewApiUrl = `${baseUrl}/url?url=${encodeURIComponent(targetUrl)}&lang=ja-JP`;
+						const buf = await ctx.downloadBuffer(previewApiUrl, {
+							timeout: 10_000,
+						});
+						preview = JSON.parse(buf.toString('utf8')) as {
+							url?: string;
+							sitename?: string;
+							title?: string;
+							description?: string;
+							sensitive?: boolean;
+						} | null;
+					} catch {
+						extra += `補足として提供されたURLは無効でした:URL=>${targetUrl}`;
+						ctx.log('aichat', 'Skip url because error in url preview');
+						continue;
+					}
+					if (preview?.title) {
+						extra +=
+							`補足として提供されたURLの情報は次の通り:URL=>${preview.url ?? targetUrl}` +
+							`サイト名(${preview.sitename ?? ''})、`;
+						if (!preview.sensitive) {
+							extra +=
+								`タイトル(${preview.title})、` +
+								`説明(${preview.description ?? ''})、` +
+								'質問にあるURLとサイト名・タイトル・説明を組み合わせ、回答の参考にすること。';
+						} else {
+							extra +=
+								'これはセンシティブなURLの可能性があるため、質問にあるURLとサイト名のみで、回答の参考にすること(使わなくても良い)。';
+						}
+					} else {
+						ctx.log('aichat', 'urlpreview.title is nothing');
+					}
+				}
+				return extra;
+			};
+
 			const generateByGemini = async (params: {
 				question: string;
 				model: string;
@@ -123,7 +177,7 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 				grounding: boolean;
 				history: readonly AiChatHistoryMessage[];
 				files: readonly Base64Attachment[];
-			}): Promise<string> => {
+			}): Promise<{ text: string; suffix: string }> => {
 				const p = ctx.clock.jstParts();
 				const nowStr = `${p.year}/${String(p.month1).padStart(2, '0')}/${String(p.day).padStart(2, '0')} ${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
 
@@ -138,6 +192,9 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 				}
 				if (params.grounding) {
 					systemText += '返答のルール2:Google search with grounding.';
+				}
+				if (params.question) {
+					systemText += await fetchUrlPreviewContext(params.question);
 				}
 				if (policy?.preparePrompt) {
 					systemText = await policy.preparePrompt(systemText, ctx, {
@@ -168,10 +225,10 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 						...(params.grounding ? { tools: [{ google_search: {} }] } : {}),
 					});
 					const suffix = extractGroundingSuffix(res.raw);
-					return res.text + suffix;
+					return { text: res.text, suffix };
 				} catch (err) {
 					ctx.log('aichat', `Gemini call failed: ${String(err)}`);
-					return '';
+					return { text: '', suffix: '' };
 				}
 			};
 
@@ -238,7 +295,7 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 							: (previousModel ?? DEFAULT_FLASH_MODEL);
 
 				const files = msg.isChat ? [] : await fetchNoteAttachments(msg.id);
-				let text = await generateByGemini({
+				const generated = await generateByGemini({
 					question,
 					model,
 					apiKey,
@@ -249,19 +306,22 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 					files,
 				});
 
-				if (!text) {
+				if (!generated.text) {
 					void msg.reply(ctx.serifs.aichat.error(exist.type));
 					return { handled: false, reacted: false };
 				}
 
+				let bodyText = generated.text;
 				if (policy?.postProcessReply) {
-					text = await policy.postProcessReply(text, ctx);
+					bodyText = await policy.postProcessReply(bodyText, ctx);
 				}
 
-				if (!text.trim()) {
+				if (!bodyText.trim()) {
 					void msg.reply(ctx.serifs.aichat.error(exist.type));
 					return { handled: false, reacted: false };
 				}
+
+				const text = bodyText + generated.suffix;
 
 				const reply = (await msg.reply(ctx.serifs.aichat.post(text, exist.type))) as Note | undefined;
 				if (!reply?.id) return { handled: true, reacted: true };
@@ -335,7 +395,7 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 						const usedModel = policy?.resolveModel
 							? policy.resolveModel(undefined, undefined, ctx)
 							: DEFAULT_FLASH_MODEL;
-						const resText = await generateByGemini({
+						const generated = await generateByGemini({
 							question: chosen.text ?? '',
 							model: usedModel,
 							apiKey: ctx.config.geminiProApiKey,
@@ -345,9 +405,13 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 							history: [],
 							files: [],
 						});
-						if (!resText) return;
+						if (!generated.text) return;
 
-						const finalText = policy?.postProcessReply ? await policy.postProcessReply(resText, ctx) : resText;
+						const processedBody = policy?.postProcessReply
+							? await policy.postProcessReply(generated.text, ctx)
+							: generated.text;
+						if (!processedBody.trim()) return;
+						const finalText = processedBody + generated.suffix;
 						const posted = await ctx.post({
 							replyId: chosen.id,
 							text: ctx.serifs.aichat.post(finalText, TYPE_GEMINI),
@@ -377,6 +441,15 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 					if (!msg.includes(['aichat'])) return false;
 
 					ctx.log('aichat', 'AiChat requested');
+					if (policy?.checkAccess) {
+						const access = policy.checkAccess(msg, ctx);
+						if (!access.allowed) {
+							if (access.reply) {
+								void msg.reply(access.reply);
+							}
+							return access.handled ?? Boolean(access.reply);
+						}
+					}
 					if (!msg.isChat) {
 						const conv = await ctx.client
 							.api<Array<{ id: string }>>('notes/conversation', { noteId: msg.id })
@@ -435,6 +508,16 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 					}
 
 					if (!exist) return false;
+
+					if (policy?.checkAccess) {
+						const access = policy.checkAccess(msg, ctx);
+						if (!access.allowed) {
+							if (access.reply) {
+								void msg.reply(access.reply);
+							}
+							return access.handled ?? Boolean(access.reply);
+						}
+					}
 
 					ctx.unsubscribeReply('aichat', key);
 					ctx.repos.aichat.deleteByPostId(exist.postId);
