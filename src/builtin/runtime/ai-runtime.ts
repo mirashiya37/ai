@@ -27,7 +27,7 @@ import type { BuiltinRuntimeConfig } from './config.js';
 import type { ExtensionPoints } from './extension-points.js';
 import { FriendHandle, type FriendHandleDeps } from './friend-handle.js';
 import { isMaster } from './helpers.js';
-import { BuiltinMessage } from './message-adapter.js';
+import { BuiltinMessage, isLeadingMentionTo } from './message-adapter.js';
 import type { BuiltinModuleContext, PageEventListener, StopHook } from './module-context.js';
 import { downloadBuffer, type DownloadOptions } from './safe-download.js';
 
@@ -424,7 +424,7 @@ export class AiRuntime {
 				if (data.text == null) {
 					data = await this.opts.client.api<Note>('notes/show', { noteId: data.id });
 				}
-				if (data.text && data.text.startsWith(`@${this.opts.account.username}`)) {
+				if (data.text && isLeadingMentionTo(data.text, this.opts.account.username, this.opts.config.host)) {
 					const msg = this.createMessage(data, false);
 					await this.opts.router.handleMessage(msg);
 				}
@@ -434,12 +434,12 @@ export class AiRuntime {
 		main.on('reply', (raw: Note) => {
 			void this.trackInFlight(async () => {
 				if (raw.userId === this.opts.account.id) return;
-				if (raw.text && raw.text.startsWith(`@${this.opts.account.username}`)) return;
+				if (raw.text && isLeadingMentionTo(raw.text, this.opts.account.username, this.opts.config.host)) return;
 				let data = raw;
 				if (data.text == null) {
 					data = await this.opts.client.api<Note>('notes/show', { noteId: data.id });
 				}
-				if (data.text && data.text.startsWith(`@${this.opts.account.username}`)) return;
+				if (data.text && isLeadingMentionTo(data.text, this.opts.account.username, this.opts.config.host)) return;
 				const msg = this.createMessage(data, false);
 				await this.opts.router.handleMessage(msg);
 			}).catch((err) => this.logger(`[runtime] reply handler error: ${String(err)}`));

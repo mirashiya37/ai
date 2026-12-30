@@ -65,7 +65,7 @@ export function or(text: string | null | undefined, words: readonly (string | Re
 		function denoise(input: string): string {
 			let cur = input.trim();
 			if (cur.startsWith('@')) {
-				cur = cur.replace(/^@[a-zA-Z0-1\-_]+/, '').trim();
+				cur = cur.replace(/^@[a-zA-Z0-9\-_]+(?:@[a-zA-Z0-9.\-_]+)?/, '').trim();
 			}
 
 			const step = () => {

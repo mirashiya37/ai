@@ -20,11 +20,13 @@ import {
 	choosePool,
 	FriendHandle,
 	includes,
+	isLeadingMentionTo,
 	isMaster,
 	isSameJstDay,
 	notifyMaster,
 	or,
 	replyWithMention,
+	stripLeadingMention,
 	withMention,
 } from '../../built/builtin/runtime/index.js';
 import { genItem } from '../../built/builtin/vocabulary.js';
@@ -703,6 +705,143 @@ test('AiRuntime.logHealth: 1行のヘルスログにRSS・WS・morph・キャッ
 		assert.ok(healthLine.includes('morph=resident/up(q=1+2,restarts=3,exits=4)'));
 		assert.ok(healthLine.includes('friendsCache=1'));
 		assert.ok(healthLine.includes('contexts=0 timers=0'));
+	} finally {
+		await runtime.stop();
+	}
+});
+
+test('A3 & A4: or() 正規表現・extractedText 統一・isLeadingMentionTo / stripLeadingMention・二重応答防止', async () => {
+	// A3: or() の 0-9 / @host 対応
+	assert.equal(or('@ai2 /poll', ['/poll']), true);
+	assert.equal(or('@ai2@example.test /poll', ['/poll']), true);
+
+	// A4: isLeadingMentionTo / stripLeadingMention
+	assert.equal(isLeadingMentionTo('@AI hello', 'ai', 'https://example.test'), true);
+	assert.equal(isLeadingMentionTo('@ai@example.test hello', 'ai', 'https://example.test'), true);
+	assert.equal(isLeadingMentionTo('@ai', 'ai', 'https://example.test'), true);
+	assert.equal(isLeadingMentionTo('@aiこんにちは', 'ai', 'https://example.test'), true);
+	assert.equal(isLeadingMentionTo('@ai、リバーシ', 'ai', 'https://example.test'), true);
+	assert.equal(isLeadingMentionTo('@ai!', 'ai', 'https://example.test'), true);
+	assert.equal(isLeadingMentionTo('@ai@example.testこんにちは', 'ai', 'https://example.test'), true);
+	assert.equal(isLeadingMentionTo('@ai_chan hello', 'ai', 'https://example.test'), false);
+	assert.equal(isLeadingMentionTo('@ai@other.test hello', 'ai', 'https://example.test'), false);
+	assert.equal(stripLeadingMention('@AI hello', 'ai', 'https://example.test'), 'hello');
+	assert.equal(stripLeadingMention('@ai@example.test hello', 'ai', 'https://example.test'), 'hello');
+	assert.equal(stripLeadingMention('@aiこんにちは', 'ai', 'https://example.test'), 'こんにちは');
+	assert.equal(stripLeadingMention('@ai、リバーシ', 'ai', 'https://example.test'), '、リバーシ');
+	assert.equal(stripLeadingMention('@ai!', 'ai', 'https://example.test'), '!');
+	assert.equal(stripLeadingMention('@ai@example.testこんにちは', 'ai', 'https://example.test'), 'こんにちは');
+	assert.equal(stripLeadingMention('@ai', 'ai', 'https://example.test'), '');
+
+	const db = openDatabase({ filePath: ':memory:' });
+	const repos = createRepositories(db);
+	const clock = new FakeJstClock(Date.parse('2026-12-22T10:00:00+09:00'));
+	const { factory, sockets } = createFakeWsFactory();
+	const user = { id: 'u1', name: 'Alice', username: 'alice', host: null };
+	const friend = FriendHandle.getOrCreate(user, { friends: repos.friends, clock });
+
+	// A3: BuiltinMessage.includes / or はメンション除去後の extractedText を参照する
+	const pollBotMsg = new BuiltinMessage(
+		{
+			id: 'n-pollbot',
+			createdAt: '',
+			userId: 'u1',
+			user,
+			text: '@pollbot hello',
+			cw: null,
+			visibility: 'public',
+			replyId: null,
+			renoteId: null,
+		},
+		false,
+		friend,
+		{ host: 'https://example.test', accountUsername: 'pollbot', post: async () => ({}), sendChat: async () => ({}), sleepFn: async () => {} },
+	);
+	assert.equal(pollBotMsg.includes(['poll']), false);
+	assert.equal(pollBotMsg.or(['hello']), true);
+
+	const ai2Msg = new BuiltinMessage(
+		{
+			id: 'n-ai2',
+			createdAt: '',
+			userId: 'u1',
+			user,
+			text: '@ai2 /poll',
+			cw: null,
+			visibility: 'public',
+			replyId: null,
+			renoteId: null,
+		},
+		false,
+		friend,
+		{ host: 'https://example.test', accountUsername: 'ai2', post: async () => ({}), sendChat: async () => ({}), sleepFn: async () => {} },
+	);
+	assert.equal(ai2Msg.or(['/poll']), true);
+
+	// A4: AiRuntime で mention と reply が両方届いても @AI テスト は1回しか処理せず、@ai_chan テストは無視する
+	const handled = [];
+	const client = new MisskeyClient({
+		apiUrl: 'https://example.test/api',
+		token: 't',
+		fetchFn: async () => new Response(JSON.stringify({}), { status: 200 }),
+	});
+	const stream = new MisskeyStream({ wsUrl: 'wss://example.test', token: 't', webSocketFactory: factory });
+	const runtime = new AiRuntime({
+		account: { id: 'bot', name: '藍', username: 'ai', host: null },
+		version: '2.0.0-base',
+		config: createMinimalConfig(),
+		client,
+		stream,
+		db,
+		repos,
+		router: new EventRouter({ contexts: repos.contexts, selfUserId: 'bot', sleepFn: async () => {} }),
+		scheduler: new Scheduler({ clock, kv: repos.kv, timers: repos.timers }),
+		clock,
+		mfm: createMfmService(),
+		morph: { analyze: async () => [], analyzeBatch: async () => [] },
+		render: { fontFamily: 'sans-serif', createCanvas: () => { throw new Error('unused'); } },
+		llm: new LlmService({ apiKey: undefined }),
+		emojiCatalog: new CustomEmojiCatalogService({ client, clock }),
+		sleepFn: async () => {},
+		refreshUserOnMessage: false,
+	});
+	runtime.registerModule({
+		name: 'spy',
+		install: () => ({
+			mentionHook: async (msg) => {
+				handled.push({ id: msg.id, text: msg.extractedText });
+				return true;
+			},
+		}),
+	});
+	runtime.start({
+		stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: ['spy'], POST_TALK_FEATURE: [] },
+		passiveOnly: [],
+	});
+
+	try {
+		await new Promise((r) => setTimeout(r, 20));
+		const ws = sockets[0];
+		const mainConn = ws.sent.find((m) => m.type === 'connect' && m.body.channel === 'main');
+		const emit = (type, id, text) =>
+			ws.emit(
+				'message',
+				JSON.stringify({
+					type: 'channel',
+					body: {
+						id: mainConn.body.id,
+						type,
+						body: { id, createdAt: '', userId: 'u1', user, text, cw: null, visibility: 'public', replyId: 'prev', renoteId: null },
+					},
+				}),
+			);
+
+		emit('mention', 'm-upper', '@AI テスト');
+		emit('reply', 'm-upper', '@AI テスト');
+		emit('mention', 'm-prefix', '@ai_chan テスト');
+		await new Promise((r) => setTimeout(r, 30));
+
+		assert.deepEqual(handled, [{ id: 'm-upper', text: 'テスト' }]);
 	} finally {
 		await runtime.stop();
 	}

@@ -23,12 +23,30 @@ function defaultSleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function escapeRegExp(str: string): string {
+	return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function extractHostPattern(hostUrl: string): string {
 	try {
-		return new URL(hostUrl).host.replace(/\./g, '\\.');
+		return escapeRegExp(new URL(hostUrl).host);
 	} catch {
-		return hostUrl.replace(/\./g, '\\.');
+		return escapeRegExp(hostUrl);
 	}
+}
+
+function buildLeadingMentionRegExp(username: string, hostUrl: string): RegExp {
+	const escapedUser = escapeRegExp(username);
+	const hostPattern = extractHostPattern(hostUrl);
+	return new RegExp(`^@${escapedUser}(?:@${hostPattern})?(?![A-Za-z0-9_-]|[@.][A-Za-z0-9])`, 'i');
+}
+
+export function isLeadingMentionTo(text: string, username: string, hostUrl: string): boolean {
+	return buildLeadingMentionRegExp(username, hostUrl).test(text);
+}
+
+export function stripLeadingMention(text: string, username: string, hostUrl: string): string {
+	return text.replace(buildLeadingMentionRegExp(username, hostUrl), '').trim();
 }
 
 /**
@@ -97,19 +115,15 @@ export class BuiltinMessage implements IncomingMessage {
 	}
 
 	get extractedText(): string {
-		const hostPattern = extractHostPattern(this.deps.host);
-		return this.text
-			.replace(new RegExp(`^@${this.deps.accountUsername}@${hostPattern}\\s`, 'i'), '')
-			.replace(new RegExp(`^@${this.deps.accountUsername}\\s`, 'i'), '')
-			.trim();
+		return stripLeadingMention(this.text, this.deps.accountUsername, this.deps.host);
 	}
 
 	includes(words: readonly string[]): boolean {
-		return includes(this.text, words);
+		return includes(this.extractedText, words);
 	}
 
 	or(words: readonly (string | RegExp)[]): boolean {
-		return or(this.text, words);
+		return or(this.extractedText, words);
 	}
 
 	async reply(text: string | null, opts?: ReplyOptions): Promise<unknown> {
