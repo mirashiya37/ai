@@ -28,6 +28,7 @@ import { createCheckCustomEmojisModule } from '../../built/builtin/modules/check
 import { createEmojiReactModule } from '../../built/builtin/modules/emoji-react/index.js';
 import {
 	createAiChatModule,
+	finalizeAiChatPost,
 	normalizeGeminiModelName,
 	sanitizeAiChatOutput,
 	truncateAiChatContent,
@@ -795,6 +796,19 @@ test('aichat: sanitizeAiChatOutput と truncateAiChatContent はメンション/
 		assert.equal(hasMentionOrFn(mfm.parse(sanitizeAiChatOutput(nested))), false);
 	}
 
+	// finalizeAiChatPost: 長いコードブロック + Grounding サフィックスでも文字数上限内に収まり blockCode として閉じ直される
+	const longCodeBody = '```js\n' + 'const a = 1; // @secret\n'.repeat(180) + '```';
+	const suffix = '\n\n参考(1): [Ref](https://ref.example)';
+	const finNote = finalizeAiChatPost(longCodeBody, suffix, (c) => `${c} (gemini) #aichat`, 3000);
+	assert.ok(Array.from(finNote.postText).length <= 3000);
+	const parsedNote = mfm.parse(finNote.postText);
+	assert.equal(hasMentionOrFn(parsedNote), false);
+	assert.ok(parsedNote.some((n) => n.type === 'blockCode'));
+
+	const finChat = finalizeAiChatPost(longCodeBody, suffix, (c) => `${c} (gemini) #aichat`, 2000);
+	assert.ok(Array.from(finChat.postText).length <= 2000);
+	assert.equal(hasMentionOrFn(mfm.parse(finChat.postText)), false);
+
 	const truncated = truncateAiChatContent('あ'.repeat(20), '\n\n参考(1): [a](https://ex.test)', 35);
 	assert.ok(Array.from(truncated).length <= 35);
 	assert.ok(truncated.includes('…\n\n参考(1): [a](https://ex.test)'));
@@ -1009,6 +1023,103 @@ test('aichat: B1〜B6 (notes/show失敗保護・動画URL選択・二重返信�
 		assert.ok(hErr.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ac-b2-nokey' && c.body.text.includes('APIキー')));
 	} finally {
 		await hErr.runtime.stop();
+	}
+
+	// B2: Gemini 空応答(aichat.error) でも後続モジュールへ流れない
+	let emptyFallbackCalled = 0;
+	const hEmpty = createHarness({
+		geminiProApiKey: 'secret-key',
+		llm: { async generateContent() { return { text: '', raw: {} }; } },
+		onApi: (ep) => (ep === 'notes/conversation' ? new Response(JSON.stringify([]), { status: 200 }) : undefined),
+	});
+	try {
+		hEmpty.runtime.registerModules([
+			createAiChatModule(),
+			{
+				name: 'fallback-empty-spy',
+				install: () => ({
+					mentionHook: async () => {
+						emptyFallbackCalled += 1;
+						return true;
+					},
+				}),
+			},
+		]);
+		hEmpty.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: ['fallback-empty-spy'], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+		await hEmpty.sendMention('ac-b2-empty', '@ai aichat テスト');
+		assert.equal(emptyFallbackCalled, 0);
+		assert.ok(hEmpty.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ac-b2-empty' && c.body.text.includes('エラー')));
+	} finally {
+		await hEmpty.runtime.stop();
+	}
+
+	// B1: 合計10MB上限を超えた2枚目の画像はサムネイルへフォールバックして添付される
+	let seenInlineCount = 0;
+	const bigImgServer = http.createServer((req, res) => {
+		if (req.url === '/big1.png' || req.url === '/big2.png') {
+			const buf = Buffer.alloc(6 * 1024 * 1024, 0x01);
+			PNG_SIG.copy(buf, 0);
+			res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': String(buf.length) });
+			res.end(buf);
+			return;
+		}
+		if (req.url === '/thumb2.png') {
+			const buf = Buffer.concat([PNG_SIG, Buffer.from('small')]);
+			res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': String(buf.length) });
+			res.end(buf);
+			return;
+		}
+		res.writeHead(404);
+		res.end();
+	});
+	await new Promise((resolve) => bigImgServer.listen(0, '127.0.0.1', resolve));
+	const bigHost = `http://127.0.0.1:${bigImgServer.address().port}`;
+	const hBig = createHarness({
+		host: bigHost,
+		geminiProApiKey: 'secret-key',
+		llm: {
+			async generateContent(req) {
+				seenInlineCount = (req.contents.at(-1)?.parts ?? []).filter((p) => p.inlineData).length;
+				return { text: 'OK', raw: {} };
+			},
+		},
+		onApi: (ep, body) => {
+			if (ep === 'notes/conversation') return new Response(JSON.stringify([]), { status: 200 });
+			if (ep === 'notes/show' && body.noteId === 'ac-b1-big') {
+				return new Response(
+					JSON.stringify({
+						id: 'ac-b1-big',
+						files: [
+							{ type: 'image/png', url: `${bigHost}/big1.png`, thumbnailUrl: `${bigHost}/thumb2.png` },
+							{ type: 'image/png', url: `${bigHost}/big2.png`, thumbnailUrl: `${bigHost}/thumb2.png` },
+						],
+					}),
+					{ status: 200 },
+				);
+			}
+			return undefined;
+		},
+	});
+	try {
+		hBig.runtime.registerModule(createAiChatModule());
+		hBig.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: [], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+		await hBig.sendMention('ac-b1-big', '@ai aichat 2枚見て');
+		const waitDeadline = Date.now() + 2000;
+		while (seenInlineCount < 2 && Date.now() < waitDeadline) {
+			await new Promise((r) => setTimeout(r, 20));
+		}
+		assert.equal(seenInlineCount, 2);
+	} finally {
+		await hBig.runtime.stop();
+		bigImgServer.close();
 	}
 
 	// B5: チャットで /コマンド はセッション維持したまま通過し、終了語で解除する

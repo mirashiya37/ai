@@ -128,24 +128,32 @@ export function sanitizeAiChatOutput(raw: string): string {
 	return cur;
 }
 
-function finalizeAiChatPost(
+export function finalizeAiChatPost(
 	body: string,
 	suffix: string,
 	wrap: (content: string) => string,
 	maxTotalLength: number,
 ): { content: string; postText: string } {
 	const wrapperOverhead = Array.from(wrap('')).length;
+	const normalizedBody = ensureTrailingNewlineForCodeBlock(body);
 	let budget = Math.max(0, maxTotalLength - wrapperOverhead);
-	for (let attempt = 0; attempt < 3; attempt++) {
-		let truncated = truncateAiChatContent(ensureTrailingNewlineForCodeBlock(body), suffix, budget);
-		const fenceCount = (truncated.match(/```/g) ?? []).length;
-		if (fenceCount % 2 === 1 && !suffix) {
-			truncated = `${truncated}\n\`\`\``;
+	for (let attempt = 0; attempt < 4; attempt++) {
+		const bodyReserve = Math.max(0, budget - Array.from(suffix).length);
+		let truncatedBody = bodyReserve >= Array.from(normalizedBody).length
+			? normalizedBody
+			: truncateAiChatContent(normalizedBody, '', bodyReserve);
+		const fenceCount = (truncatedBody.match(/```/g) ?? []).length;
+		if (fenceCount % 2 === 1) {
+			const closer = '\n```\n';
+			const closerLen = Array.from(closer).length;
+			const adjustedReserve = Math.max(0, bodyReserve - closerLen);
+			truncatedBody = `${truncateAiChatContent(normalizedBody, '', adjustedReserve)}${closer}`;
 		}
-		const candidate = sanitizeAiChatOutput(wrap(truncated));
+		const content = truncatedBody + suffix;
+		const candidate = sanitizeAiChatOutput(wrap(content));
 		const len = Array.from(candidate).length;
 		if (len <= maxTotalLength) {
-			return { content: truncated, postText: candidate };
+			return { content, postText: candidate };
 		}
 		budget = Math.max(0, budget - (len - maxTotalLength));
 	}
