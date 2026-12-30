@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import * as mfm from 'mfm-js';
 import {
 	createMfmService,
 	createRenderService,
@@ -25,7 +26,12 @@ import { createChartModule } from '../../built/builtin/modules/chart/index.js';
 import { createKeywordModule } from '../../built/builtin/modules/keyword/index.js';
 import { createCheckCustomEmojisModule } from '../../built/builtin/modules/check-custom-emojis/index.js';
 import { createEmojiReactModule } from '../../built/builtin/modules/emoji-react/index.js';
-import { createAiChatModule, normalizeGeminiModelName } from '../../built/builtin/modules/aichat/index.js';
+import {
+	createAiChatModule,
+	normalizeGeminiModelName,
+	sanitizeAiChatOutput,
+	truncateAiChatContent,
+} from '../../built/builtin/modules/aichat/index.js';
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -752,5 +758,312 @@ test('chart は lowerBound > 0 データと rng=0 の random チャートを Y�
 		assert.ok(nums2.every((n) => n >= 0));
 	} finally {
 		await h.runtime.stop();
+	}
+});
+
+test('aichat: sanitizeAiChatOutput と truncateAiChatContent はメンション/fnのみ無害化しリンク・コード・絵文字を保護しつつ切り詰める', () => {
+	const input =
+		'こんにちは @alice さん！ @$[x2 bob] $[x4 強調 :happy:] ' +
+		'参考: [公式](https://example.com/a) https://example.com/b `code @bob`\n' +
+		'```\n@carol\n$[fg.color=f00 x]\n```';
+	const out = sanitizeAiChatOutput(input);
+	assert.ok(out.includes('@\u200Balice'));
+	assert.ok(out.includes('@\u200Bbob'));
+	assert.ok(!out.includes('$[x4'));
+	assert.ok(out.includes('強調 :happy:'));
+	assert.ok(out.includes('[公式](https://example.com/a)'));
+	assert.ok(out.includes('https://example.com/b'));
+	assert.ok(out.includes('`code @bob`'));
+	assert.ok(out.includes('```\n@carol\n$[fg.color=f00 x]\n```'));
+
+	// コードブロック終端や切り詰めでメンションが復活しないことを最終投稿文で mfm.parse 検証
+	const hasMentionOrFn = (nodes) =>
+		nodes.some(
+			(n) =>
+				n.type === 'mention' ||
+				n.type === 'fn' ||
+				(Array.isArray(n.children) && hasMentionOrFn(n.children)),
+		);
+	const wrappedCodeEnd = sanitizeAiChatOutput('```js\n@carol\n```\n (gemini) #aichat');
+	assert.equal(hasMentionOrFn(mfm.parse(wrappedCodeEnd)), false);
+	const truncatedInsideCode = truncateAiChatContent('```js\n@dave\nconst x = 1;\n```', '\n\n参考(1): [a](https://ex.test)', 45);
+	assert.equal(hasMentionOrFn(mfm.parse(sanitizeAiChatOutput(truncatedInsideCode))), false);
+
+	// 3段・6段・7段の入れ子 fn でもメンションが残らない（fail-closed）
+	for (const depth of [3, 6, 7]) {
+		const nested = '@' + '$[x2 '.repeat(depth) + 'alice' + ']'.repeat(depth);
+		assert.equal(hasMentionOrFn(mfm.parse(sanitizeAiChatOutput(nested))), false);
+	}
+
+	const truncated = truncateAiChatContent('あ'.repeat(20), '\n\n参考(1): [a](https://ex.test)', 35);
+	assert.ok(Array.from(truncated).length <= 35);
+	assert.ok(truncated.includes('…\n\n参考(1): [a](https://ex.test)'));
+});
+
+test('aichat: B1〜B6 (notes/show失敗保護・動画URL選択・二重返信防止・GGG/改行/URL上限・チャット終了&/通過・gemini-helium)', async () => {
+	// B1: notes/show エラーでも Gemini 呼び出しへ進み、動画添付は thumbnailUrl ではなく url を使う
+	let seenModels = [];
+	let seenQuestions = [];
+	let seenUrlCalls = 0;
+	const fakeLlm = {
+		async generateContent(req) {
+			seenModels.push(req.model);
+			const userText = req.contents.at(-1)?.parts?.[0]?.text ?? '';
+			seenQuestions.push(userText);
+			return {
+				text: '回答です',
+				raw: {
+					candidates: [
+						{
+							groundingMetadata: {
+								groundingChunks: [{ web: { uri: 'https://ref.example', title: 'Ref' } }],
+							},
+						},
+					],
+				},
+			};
+		},
+	};
+	const previewServer = http.createServer((req, res) => {
+		seenUrlCalls += 1;
+		res.writeHead(200, { 'Content-Type': 'application/json' });
+		res.end(JSON.stringify({ url: req.url, sitename: 'S', title: 'T', description: 'D', sensitive: false }));
+	});
+	await new Promise((resolve) => previewServer.listen(0, '127.0.0.1', resolve));
+	const addr = previewServer.address();
+	const previewHost = `http://127.0.0.1:${addr.port}`;
+
+	const h = createHarness({
+		host: previewHost,
+		geminiProApiKey: 'secret-key',
+		llm: fakeLlm,
+		onApi: (ep, body) => {
+			if (ep === 'notes/conversation') return new Response(JSON.stringify([]), { status: 200 });
+			if (ep === 'notes/show' && body.noteId === 'ac-b1-err') {
+				return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 500 });
+			}
+			if (ep === 'notes/show' && body.noteId === 'ac-b1-vid') {
+				return new Response(
+					JSON.stringify({
+						id: 'ac-b1-vid',
+						files: [{ type: 'video/mp4', thumbnailUrl: `${previewHost}/thumb.jpg`, url: `${previewHost}/video.mp4` }],
+					}),
+					{ status: 200 },
+				);
+			}
+			return undefined;
+		},
+	});
+	try {
+		// downloadBuffer の URL 記録のため spy 化は不要。video サーバーでリクエスト先を記録する
+		const videoHits = [];
+		const prevListener = previewServer.listeners('request')[0];
+		previewServer.removeAllListeners('request');
+		previewServer.on('request', (req, res) => {
+			if (req.url === '/video.mp4' || req.url === '/thumb.jpg') {
+				videoHits.push(req.url);
+				res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+				res.end(Buffer.from('vid'));
+				return;
+			}
+			prevListener(req, res);
+		});
+
+		h.runtime.registerModule(createAiChatModule());
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: [], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+
+		// B1 + B4(GGG) + B6(&gemini-pro -> gemini-helium)
+		await h.sendMention('ac-b1-err', '@ai aichat &gemini-pro GGG 調べて');
+		assert.equal(seenModels[0], 'gemini-helium');
+		assert.ok(!seenQuestions[0].includes('GGG'));
+		const reply1 = h.apiCalls.find((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ac-b1-err');
+		assert.ok(reply1.body.text.includes('回答です\n\n参考(1): [Ref](https://ref.example)'));
+
+		// B1 video: url を選び thumbnailUrl を使わない
+		await h.sendMention('ac-b1-vid', '@ai aichat 動画見て');
+		assert.ok(videoHits.includes('/video.mp4'));
+		assert.ok(!videoHits.includes('/thumb.jpg'));
+
+		// B4: 重複URL除去＋最大3件
+		seenUrlCalls = 0;
+		await h.sendMention(
+			'ac-b4-urls',
+			'@ai aichat https://a.test/1 https://a.test/1 https://a.test/2 https://a.test/3 https://a.test/4',
+		);
+		assert.equal(seenUrlCalls, 3);
+	} finally {
+		await h.runtime.stop();
+		previewServer.close();
+	}
+
+	// B1/B3 追加: 画像原寸失敗時のサムネイル切替＆MIME判定、Grounding title/queries 無害化、コードブロック終端の最終投稿文検証
+	let lastInlineMime = null;
+	const imgServer = http.createServer((req, res) => {
+		if (req.url === '/orig.webp') {
+			res.writeHead(500);
+			res.end('fail');
+			return;
+		}
+		if (req.url === '/thumb.png') {
+			res.writeHead(200, { 'Content-Type': 'image/png' });
+			res.end(Buffer.concat([PNG_SIG, Buffer.from('thumb')]));
+			return;
+		}
+		res.writeHead(404);
+		res.end();
+	});
+	await new Promise((resolve) => imgServer.listen(0, '127.0.0.1', resolve));
+	const imgAddr = imgServer.address();
+	const imgHost = `http://127.0.0.1:${imgAddr.port}`;
+	const hImg = createHarness({
+		host: imgHost,
+		geminiProApiKey: 'secret-key',
+		llm: {
+			async generateContent(req) {
+				const parts = req.contents.at(-1)?.parts ?? [];
+				const inline = parts.find((p) => p.inlineData);
+				lastInlineMime = inline?.inlineData?.mimeType ?? null;
+				return {
+					text: '```js\n@inside\n```',
+					raw: {
+						candidates: [
+							{
+								groundingMetadata: {
+									groundingChunks: [{ web: { uri: 'https://ref.example', title: 'Ref @evilTitle' } }],
+									webSearchQueries: ['q @evilQuery'],
+								},
+							},
+						],
+					},
+				};
+			},
+		},
+		onApi: (ep, body) => {
+			if (ep === 'notes/conversation') return new Response(JSON.stringify([]), { status: 200 });
+			if (ep === 'notes/show' && body.noteId === 'ac-img-fb') {
+				return new Response(
+					JSON.stringify({
+						id: 'ac-img-fb',
+						files: [{ type: 'image/webp', url: `${imgHost}/orig.webp`, thumbnailUrl: `${imgHost}/thumb.png` }],
+					}),
+					{ status: 200 },
+				);
+			}
+			return undefined;
+		},
+	});
+	try {
+		hImg.runtime.registerModule(createAiChatModule());
+		hImg.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: [], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+		await hImg.sendMention('ac-img-fb', '@ai aichat 画像見て');
+		assert.equal(lastInlineMime, 'image/png');
+		const finalNote = hImg.apiCalls.find((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ac-img-fb');
+		assert.ok(finalNote);
+		const hasMentionOrFnDeep = (nodes) =>
+			nodes.some(
+				(n) =>
+					n.type === 'mention' ||
+					n.type === 'fn' ||
+					(Array.isArray(n.children) && hasMentionOrFnDeep(n.children)),
+			);
+		assert.equal(hasMentionOrFnDeep(mfm.parse(finalNote.body.text)), false);
+	} finally {
+		await hImg.runtime.stop();
+		imgServer.close();
+	}
+
+	// B2: APIキー未設定(aichat.nothing) / 空応答(aichat.error) でも後続モジュールへ流れない
+	let fallbackCalled = 0;
+	const hErr = createHarness({
+		geminiProApiKey: undefined,
+		onApi: (ep) => (ep === 'notes/conversation' ? new Response(JSON.stringify([]), { status: 200 }) : undefined),
+	});
+	try {
+		hErr.runtime.registerModules([
+			createAiChatModule(),
+			{
+				name: 'fallback-spy',
+				install: () => ({
+					mentionHook: async () => {
+						fallbackCalled += 1;
+						return true;
+					},
+				}),
+			},
+		]);
+		hErr.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: ['fallback-spy'], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+		await hErr.sendMention('ac-b2-nokey', '@ai aichat テスト');
+		assert.equal(fallbackCalled, 0);
+		assert.ok(hErr.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'ac-b2-nokey' && c.body.text.includes('APIキー')));
+	} finally {
+		await hErr.runtime.stop();
+	}
+
+	// B5: チャットで /コマンド はセッション維持したまま通過し、終了語で解除する
+	const slashHits = [];
+	const hChat = createHarness({
+		geminiProApiKey: 'secret-key',
+		llm: fakeLlm,
+		onApi: (ep) => {
+			if (ep === 'chat/messages/create-to-user') {
+				return new Response(JSON.stringify({ id: 'chat-reply-1' }), { status: 200 });
+			}
+			return undefined;
+		},
+	});
+	try {
+		hChat.runtime.registerModules([
+			createAiChatModule(),
+			{
+				name: 'slash-spy',
+				install: () => ({
+					mentionHook: async (msg) => {
+						slashHits.push(msg.extractedText);
+						return true;
+					},
+				}),
+			},
+		]);
+		hChat.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: ['aichat'], NATURAL_TALK: ['slash-spy'], POST_TALK_FEATURE: [] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+		const sendChatMsg = async (id, text) => {
+			hChat.emitChannel('main', 'newChatMessage', {
+				id,
+				createdAt: '',
+				fromUserId: 'u1',
+				fromUser: { id: 'u1', name: 'Alice', username: 'alice', host: null },
+				text,
+			});
+			await new Promise((r) => setTimeout(r, 35));
+		};
+		await sendChatMsg('ch-1', 'aichat こんにちは');
+		await sendChatMsg('ch-2', '/forget foo');
+		assert.deepEqual(slashHits, ['/forget foo']);
+		assert.ok(hChat.repos.contexts.findByChatUser('u1')?.module === 'aichat');
+
+		await sendChatMsg('ch-3', '終了');
+		assert.equal(hChat.repos.contexts.findByChatUser('u1'), undefined);
+		assert.ok(
+			hChat.apiCalls.some(
+				(c) => c.endpoint === 'chat/messages/create-to-user' && c.body.text?.includes('またお話ししましょう'),
+			),
+		);
+	} finally {
+		await hChat.runtime.stop();
 	}
 });

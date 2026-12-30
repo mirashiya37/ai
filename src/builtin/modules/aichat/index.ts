@@ -1,3 +1,4 @@
+import * as mfm from 'mfm-js';
 import type {
 	AiChatHistoryMessage,
 	AiChatHistoryRecord,
@@ -16,8 +17,23 @@ const GEMINI_FLASH = 'gemini-flash';
 const GROUNDING_TARGET = 'ggg';
 
 const DEFAULT_FLASH_MODEL = 'gemini-2.5-flash';
-const DEFAULT_PRO_MODEL = 'gemini-1.5-pro';
+const DEFAULT_PRO_MODEL = 'gemini-helium';
 const THREAD_TIMEOUT_MS = 30 * 60 * 1000;
+const MAX_URL_PREVIEWS = 3;
+const MAX_NOTE_REPLY_LENGTH = 3000;
+const MAX_CHAT_REPLY_LENGTH = 2000;
+const MAX_TOTAL_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const AICHAT_CHAT_EXIT_WORDS = [
+	'やめる',
+	'やめ',
+	'終了',
+	'おわり',
+	'終わり',
+	'バイバイ',
+	'ばいばい',
+	'またね',
+	'会話終了',
+] as const;
 
 interface Base64Attachment {
 	readonly type: string;
@@ -48,7 +64,147 @@ export function normalizeGeminiModelName(api: string | null | undefined): string
 	return api;
 }
 
-function extractGroundingSuffix(raw: unknown): string {
+/**
+ * Gemini 出力テキストのメンション(`@user`)と MFM 関数(`$[... ]`)のみ無害化し、
+ * URL・出典リンク・コードブロック・インラインコード・カスタム絵文字は保護する。
+ */
+function hasMentionOrFnNode(list: readonly mfm.MfmNode[]): boolean {
+	for (const node of list) {
+		if (node.type === 'mention' || node.type === 'fn') return true;
+		if ('children' in node && Array.isArray(node.children) && hasMentionOrFnNode(node.children)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function neutralizeMentionsAndFnFallback(text: string): string {
+	return text.replace(/@/g, '@\u200B').replace(/\$\[/g, '$\u200B[');
+}
+
+export function sanitizeAiChatOutput(raw: string): string {
+	let cur = raw;
+	for (let pass = 0; pass < 3; pass++) {
+		let nodes: mfm.MfmNode[];
+		try {
+			nodes = mfm.parse(cur);
+		} catch {
+			return neutralizeMentionsAndFnFallback(cur);
+		}
+
+		let changed = false;
+		const transform = (list: mfm.MfmNode[]): mfm.MfmNode[] => {
+			const out: mfm.MfmNode[] = [];
+			for (const node of list) {
+				if (node.type === 'mention') {
+					changed = true;
+					const acct = node.props.host
+						? `@\u200B${node.props.username}@${node.props.host}`
+						: `@\u200B${node.props.username}`;
+					out.push({ type: 'text', props: { text: acct } });
+				} else if (node.type === 'fn') {
+					changed = true;
+					out.push(...transform(node.children));
+				} else if ('children' in node && Array.isArray(node.children)) {
+					out.push({ ...node, children: transform(node.children) } as mfm.MfmNode);
+				} else {
+					out.push(node);
+				}
+			}
+			return out;
+		};
+
+		cur = mfm.toString(transform(nodes));
+		if (!changed) break;
+	}
+
+	try {
+		if (hasMentionOrFnNode(mfm.parse(cur))) {
+			return neutralizeMentionsAndFnFallback(cur);
+		}
+	} catch {
+		return neutralizeMentionsAndFnFallback(cur);
+	}
+	return cur;
+}
+
+function finalizeAiChatPost(
+	body: string,
+	suffix: string,
+	wrap: (content: string) => string,
+	maxTotalLength: number,
+): { content: string; postText: string } {
+	const wrapperOverhead = Array.from(wrap('')).length;
+	let budget = Math.max(0, maxTotalLength - wrapperOverhead);
+	for (let attempt = 0; attempt < 3; attempt++) {
+		let truncated = truncateAiChatContent(ensureTrailingNewlineForCodeBlock(body), suffix, budget);
+		const fenceCount = (truncated.match(/```/g) ?? []).length;
+		if (fenceCount % 2 === 1 && !suffix) {
+			truncated = `${truncated}\n\`\`\``;
+		}
+		const candidate = sanitizeAiChatOutput(wrap(truncated));
+		const len = Array.from(candidate).length;
+		if (len <= maxTotalLength) {
+			return { content: truncated, postText: candidate };
+		}
+		budget = Math.max(0, budget - (len - maxTotalLength));
+	}
+	const fallbackContent = truncateAiChatContent(body, '', Math.max(0, budget));
+	return {
+		content: fallbackContent,
+		postText: Array.from(sanitizeAiChatOutput(wrap(fallbackContent))).slice(0, maxTotalLength).join(''),
+	};
+}
+
+function sniffImageMime(buf: Buffer, fallback: string): string {
+	if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+		return 'image/png';
+	}
+	if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+		return 'image/jpeg';
+	}
+	if (buf.length >= 6 && buf.subarray(0, 6).toString('ascii').startsWith('GIF8')) {
+		return 'image/gif';
+	}
+	if (
+		buf.length >= 12 &&
+		buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+		buf.subarray(8, 12).toString('ascii') === 'WEBP'
+	) {
+		return 'image/webp';
+	}
+	return fallback;
+}
+
+/**
+ * 本文と Grounding サフィックスの合計が maxTotalLength を超える場合、本文側を「…」で切り詰める。
+ */
+export function truncateAiChatContent(body: string, suffix: string, maxTotalLength: number): string {
+	const bodyChars = Array.from(body);
+	const suffixChars = Array.from(suffix);
+	if (bodyChars.length + suffixChars.length <= maxTotalLength) {
+		return body + suffix;
+	}
+	if (suffixChars.length >= maxTotalLength) {
+		return Array.from(body + suffix).slice(0, Math.max(0, maxTotalLength - 1)).join('') + '…';
+	}
+	const availForBody = maxTotalLength - suffixChars.length;
+	if (availForBody <= 1) {
+		return '…' + suffix;
+	}
+	return bodyChars.slice(0, availForBody - 1).join('') + '…' + suffix;
+}
+
+function formatGroundingSuffix(rawSuffix: string): string {
+	const trimmed = rawSuffix.trimEnd();
+	return trimmed ? `\n\n${trimmed}` : '';
+}
+
+function ensureTrailingNewlineForCodeBlock(body: string): string {
+	return body.trimEnd().endsWith('```') ? `${body}\n` : body;
+}
+
+function extractGroundingSuffix(raw: unknown, neutralize: (text: string) => string): string {
 	if (!raw || typeof raw !== 'object') return '';
 	const candidates = (raw as { candidates?: unknown[] }).candidates;
 	const first = candidates?.[0] as {
@@ -66,12 +222,12 @@ function extractGroundingSuffix(raw: unknown): string {
 		for (let i = 0; i < max; i++) {
 			const web = meta.groundingChunks[i]?.web;
 			if (web?.uri && web?.title) {
-				out += `参考(${i + 1}): [${web.title}](${web.uri})\n`;
+				out += `参考(${i + 1}): [${neutralize(web.title)}](${web.uri})\n`;
 			}
 		}
 	}
 	if (Array.isArray(meta.webSearchQueries) && meta.webSearchQueries.length > 0) {
-		out += `検索ワード: ${meta.webSearchQueries.join(',')}\n`;
+		out += `検索ワード: ${meta.webSearchQueries.map((q) => neutralize(q)).join(',')}\n`;
 	}
 	return out;
 }
@@ -89,26 +245,50 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 			ctx.repos.aichat.deleteOlderThan(ctx.clock.nowMs() - threadTimeoutMs * 2);
 
 			const fetchNoteAttachments = async (noteId: string): Promise<Base64Attachment[]> => {
-				const noteData = await ctx.client.api<
-					Note & { files?: Array<{ type?: string; name?: string; thumbnailUrl?: string; url?: string }> }
-				>('notes/show', { noteId });
+				let noteData: (Note & { files?: Array<{ type?: string; name?: string; thumbnailUrl?: string; url?: string }> }) | null = null;
+				try {
+					noteData = await ctx.client.api<
+						Note & { files?: Array<{ type?: string; name?: string; thumbnailUrl?: string; url?: string }> }
+					>('notes/show', { noteId });
+				} catch (err) {
+					ctx.log('aichat', `Failed to fetch note for attachments: ${String(err)}`);
+					return [];
+				}
 
 				const out: Base64Attachment[] = [];
 				if (!Array.isArray(noteData?.files)) return out;
 
+				let totalBytes = 0;
 				for (const f of noteData.files) {
 					let fileType = f.type;
 					if (fileType === 'application/octet-stream' || fileType === 'application/xml') {
 						fileType = 'text/plain';
 					}
-					const fileUrl = f.thumbnailUrl || f.url;
-					if (!fileType || !fileUrl) continue;
+					if (!fileType) continue;
 
-					try {
-						const buf = await ctx.downloadBuffer(fileUrl);
-						out.push({ type: fileType, base64: buf.toString('base64') });
-					} catch (err) {
-						ctx.log('aichat', `Failed to download attachment: ${String(err)}`);
+					const isImage = fileType.startsWith('image/');
+					const candidates = isImage
+						? [
+								{ url: f.url, isThumb: false },
+								...(f.thumbnailUrl && f.thumbnailUrl !== f.url ? [{ url: f.thumbnailUrl, isThumb: true }] : []),
+							]
+						: [{ url: f.url, isThumb: false }];
+
+					for (const cand of candidates) {
+						if (!cand.url) continue;
+						try {
+							const buf = await ctx.downloadBuffer(cand.url);
+							if (totalBytes + buf.length > MAX_TOTAL_ATTACHMENT_BYTES) {
+								ctx.log('aichat', 'Skip attachment: total size limit exceeded');
+								continue;
+							}
+							const mime = cand.isThumb ? sniffImageMime(buf, fileType) : fileType;
+							out.push({ type: mime, base64: buf.toString('base64') });
+							totalBytes += buf.length;
+							break;
+						} catch (err) {
+							ctx.log('aichat', `Failed to download attachment: ${String(err)}`);
+						}
 					}
 				}
 				return out;
@@ -119,10 +299,19 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 				const matches = [...question.matchAll(urlexp)];
 				if (matches.length === 0) return '';
 
-				const baseUrl = ctx.config.host.replace(/\/$/, '');
-				let extra = '';
+				const uniqueUrls: string[] = [];
+				const seenUrls = new Set<string>();
 				for (const match of matches) {
 					const targetUrl = match[0]!;
+					if (seenUrls.has(targetUrl)) continue;
+					seenUrls.add(targetUrl);
+					uniqueUrls.push(targetUrl);
+					if (uniqueUrls.length >= MAX_URL_PREVIEWS) break;
+				}
+
+				const baseUrl = ctx.config.host.replace(/\/$/, '');
+				let extra = '';
+				for (const targetUrl of uniqueUrls) {
 					ctx.log('aichat', `URL: ${targetUrl}`);
 					let preview: {
 						url?: string;
@@ -224,7 +413,7 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 						systemInstruction: { role: 'system', parts: [{ text: systemText }] },
 						...(params.grounding ? { tools: [{ google_search: {} }] } : {}),
 					});
-					const suffix = extractGroundingSuffix(res.raw);
+					const suffix = extractGroundingSuffix(res.raw, (s) => ctx.mfm.neutralize(s));
 					return { text: res.text, suffix };
 				} catch (err) {
 					ctx.log('aichat', `Gemini call failed: ${String(err)}`);
@@ -270,19 +459,19 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 				const rawQuestion = extractedText
 					.replace(/aichat/i, '')
 					.replace(reKigoType, '')
-					.replace(GROUNDING_TARGET, '')
+					.replace(new RegExp(GROUNDING_TARGET, 'gi'), '')
 					.trim();
 				const question = policy?.prepareQuestion ? await policy.prepareQuestion(rawQuestion, ctx) : rawQuestion;
 
 				if (exist.type !== TYPE_GEMINI) {
 					void msg.reply(ctx.serifs.aichat.nothing(exist.type));
-					return { handled: false, reacted: false };
+					return { handled: true, reacted: false };
 				}
 
 				const apiKey = ctx.config.geminiProApiKey;
 				if (!apiKey) {
 					void msg.reply(ctx.serifs.aichat.nothing(exist.type));
-					return { handled: false, reacted: false };
+					return { handled: true, reacted: false };
 				}
 
 				const previousModel = normalizeGeminiModelName(exist.api);
@@ -308,28 +497,36 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 
 				if (!generated.text) {
 					void msg.reply(ctx.serifs.aichat.error(exist.type));
-					return { handled: false, reacted: false };
+					return { handled: true, reacted: false };
 				}
 
 				let bodyText = generated.text;
 				if (policy?.postProcessReply) {
 					bodyText = await policy.postProcessReply(bodyText, ctx);
 				}
+				bodyText = sanitizeAiChatOutput(bodyText);
 
 				if (!bodyText.trim()) {
 					void msg.reply(ctx.serifs.aichat.error(exist.type));
-					return { handled: false, reacted: false };
+					return { handled: true, reacted: false };
 				}
 
-				const text = bodyText + generated.suffix;
+				const suffix = formatGroundingSuffix(generated.suffix);
+				const maxTotalLen = msg.isChat ? MAX_CHAT_REPLY_LENGTH : MAX_NOTE_REPLY_LENGTH;
+				const finalized = finalizeAiChatPost(
+					bodyText,
+					suffix,
+					(content) => ctx.serifs.aichat.post(content, exist.type),
+					maxTotalLen,
+				);
 
-				const reply = (await msg.reply(ctx.serifs.aichat.post(text, exist.type))) as Note | undefined;
+				const reply = (await msg.reply(finalized.postText)) as Note | undefined;
 				if (!reply?.id) return { handled: true, reacted: true };
 
 				const nextHistory: AiChatHistoryMessage[] = [
 					...exist.history,
 					{ role: 'user', content: question },
-					{ role: 'model', content: text },
+					{ role: 'model', content: finalized.content },
 				];
 				while (nextHistory.length > 10) nextHistory.shift();
 
@@ -407,14 +604,21 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 						});
 						if (!generated.text) return;
 
-						const processedBody = policy?.postProcessReply
+						let processedBody = policy?.postProcessReply
 							? await policy.postProcessReply(generated.text, ctx)
 							: generated.text;
+						processedBody = sanitizeAiChatOutput(processedBody);
 						if (!processedBody.trim()) return;
-						const finalText = processedBody + generated.suffix;
+						const suffix = formatGroundingSuffix(generated.suffix);
+						const finalized = finalizeAiChatPost(
+							processedBody,
+							suffix,
+							(content) => ctx.serifs.aichat.post(content, TYPE_GEMINI),
+							MAX_NOTE_REPLY_LENGTH,
+						);
 						const posted = await ctx.post({
 							replyId: chosen.id,
-							text: ctx.serifs.aichat.post(finalText, TYPE_GEMINI),
+							text: finalized.postText,
 						});
 						ctx.repos.aichat.upsert({
 							postId: posted.id,
@@ -425,7 +629,7 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 							grounding: false,
 							history: [
 								{ role: 'user', content: chosen.text ?? '' },
-								{ role: 'model', content: finalText },
+								{ role: 'model', content: finalized.content },
 							],
 							createdAt: ctx.clock.nowMs(),
 						});
@@ -517,6 +721,17 @@ export function createAiChatModule(options: AiChatModuleOptions = {}): AiModule<
 							}
 							return access.handled ?? Boolean(access.reply);
 						}
+					}
+
+					if (msg.isChat && msg.extractedText.startsWith('/')) {
+						return false;
+					}
+
+					if (msg.isChat && msg.or(AICHAT_CHAT_EXIT_WORDS)) {
+						ctx.unsubscribeReply('aichat', key);
+						ctx.repos.aichat.deleteByPostId(exist.postId);
+						void msg.reply(ctx.serifs.aichat.ended);
+						return true;
 					}
 
 					ctx.unsubscribeReply('aichat', key);

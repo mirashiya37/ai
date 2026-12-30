@@ -383,7 +383,7 @@ remind 21時 お風呂                ← 時刻だけなら今日。過ぎて�
 `aichat` コマンドと `noting` の独り言で、Gemini API の現行モデルを利用する([config.md](config.md) の「aichat」)。
 
 - **モデル指定(`src/extensions/llm-ext/gemini-model.ts`)**:
-  - 通常時・`&gemini`・`&gemini-flash`・Gemini 独り言の既定モデルは `gemini-3.5-flash-lite`、`&gemini-pro` 指定時は `gemini-3.8-flash`。
+  - 通常時・`&gemini`・`&gemini-flash`・Gemini 独り言の既定モデルは `gemini-3.5-flash-lite`、`&gemini-pro` 指定時は `gemini-3.8-flash`(`v2-base` 単体構成の `&gemini-pro` 既定値は `gemini-helium`)。
   - `config.json` の `geminiModel` / `geminiProModel` で上書きできる(空文字や不正な文字は既定値に戻す)。
 - **ローカルユーザー限定(`aichatLocalOnly`、既定 `false`)**:
   - `true` のとき、自サーバーのローカルユーザー(`user.host == null`)からの `aichat` メンションおよび会話返信のみ受け付ける。
@@ -396,11 +396,15 @@ remind 21時 お風呂                ← 時刻だけなら今日。過ぎて�
   - **ヒント語句の控えめな活用**: 学習済み語句は25%の確率(`KEYWORD_HINT_RATE`)でのみ最大2語をヒントとして添え、無理に使わず自然になじむ場合だけ触れるようにする。語句が20語以上あるときは、最近覚えた末尾20語から1語を優先的に混ぜる。
   - **文字数と無害化**: プロンプトでは1〜2文・80文字以内を目安とし、生成結果は `neutralizeMfm()` 等でメンション・MFM・ハッシュタグ・リンクを無害化する。カスタム絵文字を除いた本文が空文字・100文字超(生文字列500文字超)・API エラー時は従来のテンプレート独り言にフォールバックする。
   - API キーは `x-goog-api-key` ヘッダーで送り、エラーログにはステータスコード等のみ記録してキーを出さない。
-- **カスタム絵文字の活用(`src/core/services/custom-emoji-catalog.ts`・`src/extensions/llm-ext/custom-emojis.ts`、`geminiCustomEmojiEnabled`、既定 `false`)**:
+- **出力の安全化・URL プレビュー・チャット操作(`src/builtin/modules/aichat/index.ts`)**:
+  - 生成結果に含まれるメンション(`@user`)と MFM 関数(`$[... ]`)のみ無害化し、URL・出典リンク・コードブロック・インラインコード・カスタム絵文字は保護する。Grounding の参考リンクは本文と空行(`\n\n`)で分離し、合計文字数が投稿 3000 字 / チャット 2000 字を超える場合は本文側を `…` で切り詰める。
+  - 質問文中の URL は重複を除外して最大 3 件まで自サーバーの `/url` プレビューで補足する。添付ファイルは画像は原寸 URL 優先(失敗時や合計上限超過時はサムネイルへフォールバックしマジックバイトで MIME 判定)、非画像は原寸 URL のみを使い、合計 10MB 上限内に収める。
+  - チャットで `aichat` 会話中に `/` で始まる発言を送ると、会話セッションを維持したままコマンドへ通過させる。「終了」「やめる」「バイバイ」「またね」等の終了語で会話待ち受けを解除する。
+- **カスタム絵文字の活用(`src/core/services/custom-emoji-catalog.ts`・`src/extensions/llm-ext/custom-emojis-prompt.ts`、`geminiCustomEmojiEnabled`、既定 `false`)**:
   - `true` のとき、Misskey の `emojis` API からサーバーのカスタム絵文字一覧(ショートコード・カテゴリ・エイリアス・センシティブ判定)を 30 分キャッシュで取得し、`aichat`(Gemini) と Gemini 独り言(`noting`)で活用する。
   - **入力の理解(`aichat`)**: ユーザーの投稿・引用・直近会話に含まれる `:name:` を `mfm-js` で検出し、サーバーの全絵文字辞書からエイリアスを引いて `systemInstruction` に補足する。
   - **出力候補の動的抽出(`aichat`・`noting`)**: `isSensitive: true` と除外カテゴリ(`geminiCustomEmojiIgnoredCategories`)を除いた絵文字から、上限件数(`aichat` は 50 件、`noting` は 30 件)を超える場合のみ Sudachi で抽出した発言・ヒント語句の読み(ひらがな)や時間帯に関連する絵文字を優先し(Sudachi が使えないときはかな・英数字語句の抽出にフォールバック)、残りをランダム補完してプロンプトに渡す(1投稿につき最大2個まで)。
-  - **出力の実在チェック**: 生成結果に含まれる `:name:` をサーバーの実在カタログと照合し、存在しない絵文字コードやセンシティブ絵文字を自動で除去する(`aichat` では URL・コードブロック・時刻を保護し、`noting` では正当なカスタム絵文字以外の MFM・メンション等を従来通り `neutralizeMfm()` で無害化する)。
+  - **出力の実在チェック**: 生成結果に含まれる `:name:` を出力用カテゴリフィルタ(`geminiCustomEmojiCategories` / `geminiCustomEmojiIgnoredCategories`)適用後のカタログと照合し、存在しない絵文字コード・センシティブ絵文字・除外カテゴリ絵文字を自動で除去する(`aichat` では URL・コードブロック・時刻を保護し、`noting` ではネストした MFM 内の正当なカスタム絵文字も保持しつつ外側の MFM・メンション等を無害化する)。
 
 ## 「〇〇って知ってる？」への返答(`know`)
 

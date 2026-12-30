@@ -392,6 +392,7 @@ export const builtinSerifs = {
 	aichat: {
 		nothing: (type: string) => `あぅ... ${type}のAPIキーが登録されてないみたいです`,
 		error: (type: string) => `うぇ...${type}でエラーが発生しちゃったみたいです。gemini-flashだと動くかも？`,
+		ended: 'わかりました、またお話ししましょうね♪',
 		post: (text: string, type: string) => `${text} (${type}) #aichat`,
 	},
 
