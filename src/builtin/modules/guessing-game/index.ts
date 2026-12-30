@@ -47,7 +47,29 @@ export function createGuessingGameModule(
 					if (!msg.includes(['数当て', '数あて'])) return false;
 
 					const now = ctx.clock.nowMs();
-					const secret = Math.floor(rng() * 100);
+					const activeForUser = ctx.repos.gameSessions
+						.listByType('guessing', 'active')
+						.filter((s) => (s.data as Partial<GuessingSessionData>).userId === msg.userId);
+					const liveSession = activeForUser.find((s) => {
+						return now - s.updatedAt < CHAT_GUESSING_TTL_MS;
+					});
+					if (liveSession) {
+						void msg.reply(ctx.serifs.guessingGame.alreadyStarted);
+						return true;
+					}
+					for (const stale of activeForUser) {
+						const staleData = stale.data as GuessingSessionData;
+						staleData.isEnded = true;
+						staleData.endedAt = now;
+						ctx.repos.gameSessions.upsert({
+							...stale,
+							status: 'ended',
+							data: staleData,
+							updatedAt: now,
+						});
+					}
+
+					const secret = Math.floor(rng() * 101);
 					const sessionId = randomUUID();
 					const sessionData: GuessingSessionData = {
 						userId: msg.userId,
@@ -68,19 +90,29 @@ export function createGuessingGameModule(
 					});
 
 					const reply = await msg.reply(ctx.serifs.guessingGame.started);
-					if (reply !== undefined) {
-						const targetId = msg.isChat ? msg.userId : (reply as Note | undefined)?.id;
-						if (targetId) {
-							const key = makeGuessingContextKey(msg.isChat, msg.userId, sessionId, targetId);
-							ctx.subscribeReply(
-								'guessing-game',
-								key,
-								msg.isChat,
-								targetId,
-								{ sessionId } satisfies GuessingContextData,
-								msg.isChat ? { ttlMs: CHAT_GUESSING_TTL_MS } : undefined,
-							);
-						}
+					const targetId =
+						reply !== undefined ? (msg.isChat ? msg.userId : (reply as Note | undefined)?.id) : undefined;
+					if (targetId) {
+						const key = makeGuessingContextKey(msg.isChat, msg.userId, sessionId, targetId);
+						ctx.subscribeReply(
+							'guessing-game',
+							key,
+							msg.isChat,
+							targetId,
+							{ sessionId } satisfies GuessingContextData,
+							msg.isChat ? { ttlMs: CHAT_GUESSING_TTL_MS } : undefined,
+						);
+					} else {
+						sessionData.isEnded = true;
+						sessionData.endedAt = now;
+						ctx.repos.gameSessions.upsert({
+							id: sessionId,
+							gameType: 'guessing',
+							status: 'ended',
+							data: sessionData,
+							createdAt: now,
+							updatedAt: now,
+						});
 					}
 
 					return true;

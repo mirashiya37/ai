@@ -166,6 +166,10 @@ class ReversiThinker {
 
 			if (engine.turn === null) {
 				const winner = engine.winner;
+				if (winner === null) {
+					engine.undo();
+					return 0;
+				}
 				const base = 10_000;
 				const score = engine.opts.isLlotheo
 					? winner

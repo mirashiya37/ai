@@ -49,6 +49,10 @@ function createHarness(options = {}) {
 			const body = init?.body ? JSON.parse(String(init.body)) : {};
 			apiCalls.push({ endpoint, body });
 
+			if (options.onApi) {
+				const custom = options.onApi(endpoint, body);
+				if (custom !== undefined) return custom;
+			}
 			if (endpoint === 'notes/create') {
 				return new Response(
 					JSON.stringify({ createdNote: { id: `bot-note-${noteSeq++}`, text: body.text ?? null } }),
@@ -621,6 +625,172 @@ test('guessing-game & kazutori 追加境界ケース: 中断(やめ)・お流れ
 
 		await h.sendMention('kz-soon', '@ai 数取り');
 		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'kz-soon' && c.body.text.includes('また今度')));
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('A1 & A2: reversi pageEvent/mentionHook の reversi/match 接続・二重開始防止・リモート URL', async () => {
+	const gameObj = (id) => ({
+		id,
+		user1Id: 'bot',
+		user2Id: 'u-remote',
+		user1: { id: 'bot', name: '藍', username: 'ai', host: null },
+		user2: { id: 'u-remote', name: 'Remote', username: 'rem', host: 'remote.example' },
+		black: 0,
+		map: STANDARD_8X8_MAP,
+		isLlotheo: false,
+		canPutEverywhere: false,
+		loopedBoard: false,
+	});
+	const h = createHarness({
+		onApi: (endpoint, body) => {
+			if (endpoint === 'reversi/match') {
+				return new Response(JSON.stringify(gameObj(body.userId === 'u-page' ? 'g-page' : 'g-mention')), { status: 200 });
+			}
+			return undefined;
+		},
+	});
+	try {
+		h.runtime.registerModule(createReversiModule({ readyDelayMs: 50, putDelayMs: 5, thinkTimeoutMs: 5000 }));
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: ['reversi'] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 20));
+		const ws = h.sockets[0];
+		const mainConn = ws.sent.find((m) => m.type === 'connect' && m.body.channel === 'main');
+		const revConn = ws.sent.find((m) => m.type === 'connect' && m.body.channel === 'reversi');
+
+		// 1. pageEvent inviteReversi が旧 games/reversi/match ではなく reversi/match を呼びセッションを開始する
+		ws.emit('message', JSON.stringify({ type: 'channel', body: { id: mainConn.body.id, type: 'pageEvent', body: { event: 'inviteReversi', user: { id: 'u-page' } } } }));
+		await new Promise((r) => setTimeout(r, 30));
+		assert.equal(h.apiCalls.some((c) => c.endpoint === 'games/reversi/match'), false);
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'reversi/match' && c.body.userId === 'u-page'));
+		const pageGameConns = ws.sent.filter((m) => m.type === 'connect' && m.body.channel === 'reversiGame' && m.body.params?.gameId === 'g-page');
+		assert.equal(pageGameConns.length, 1);
+
+		// 1b. mentionHook も reversi/match の戻り値からセッションを開始する
+		await h.sendMention('rv-m1', '@ai リバーシ');
+		await new Promise((r) => setTimeout(r, 30));
+
+		assert.equal(h.apiCalls.some((c) => c.endpoint === 'games/reversi/match'), false);
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'reversi/match' && c.body.userId === 'u1'));
+		const gameConnsBefore = ws.sent.filter((m) => m.type === 'connect' && m.body.channel === 'reversiGame' && m.body.params?.gameId === 'g-mention');
+		assert.equal(gameConnsBefore.length, 1);
+
+		// 2. 同じ game.id で matched が後から届いても二重接続しない
+		ws.emit('message', JSON.stringify({ type: 'channel', body: { id: revConn.body.id, type: 'matched', body: { game: gameObj('g-mention') } } }));
+		await new Promise((r) => setTimeout(r, 20));
+		const gameConnsAfterDup = ws.sent.filter((m) => m.type === 'connect' && m.body.channel === 'reversiGame' && m.body.params?.gameId === 'g-mention');
+		assert.equal(gameConnsAfterDup.length, 1);
+
+		// 3. started -> リモート相手の URL に @username@remote.example が含まれる
+		const gConnId = gameConnsBefore[0].body.id;
+		ws.emit('message', JSON.stringify({ type: 'channel', body: { id: gConnId, type: 'started', body: { game: gameObj('g-mention') } } }));
+		await new Promise((r) => setTimeout(r, 40));
+		const startPost = h.apiCalls.find((c) => c.endpoint === 'notes/create' && !c.body.replyId && c.body.text?.includes('Remote'));
+		assert.ok(startPost, 'start post should exist');
+		assert.ok(startPost.body.text.includes('https://example.test/@rem@remote.example'), `unexpected text: ${startPost.body.text}`);
+
+		// 4. ended 後の cleanup() で activeGameIds から解放され、再接続できる
+		ws.emit('message', JSON.stringify({ type: 'channel', body: { id: gConnId, type: 'ended', body: { game: gameObj('g-mention'), winnerId: null } } }));
+		await new Promise((r) => setTimeout(r, 40));
+		ws.emit('message', JSON.stringify({ type: 'channel', body: { id: revConn.body.id, type: 'matched', body: { game: gameObj('g-mention') } } }));
+		await new Promise((r) => setTimeout(r, 25));
+		const gameConnsAfterEnd = ws.sent.filter((m) => m.type === 'connect' && m.body.channel === 'reversiGame' && m.body.params?.gameId === 'g-mention');
+		assert.equal(gameConnsAfterEnd.length, 2);
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('A2: reversi worker は終局の引き分け(winner=null)を負け(-score)ではなく0として評価する', async () => {
+	// 4x4 盤面: bot(黒)の合法手は pos=11 (引き分け: 新評価=0) と pos=2 (負け: 旧評価=-10800) の2手。
+	// 旧コード(引き分けを -10000 - whiteCount*100 扱い)では pos=2 が選ばれる。
+	const map = [
+		'bw-w',
+		'wwbw',
+		'wbw-',
+		'b-bb',
+	];
+	const opts = { isLlotheo: false, canPutEverywhere: false, loopedBoard: false };
+	const g = new Game(map, opts);
+	assert.equal(g.turn, true);
+	assert.deepEqual([...g.getPuttablePlaces(true)].sort((a, b) => a - b), [2, 11]);
+
+	const res = await new Promise((resolve, reject) => {
+		const w = new Worker(new URL('../../built/builtin/modules/reversi/worker.js', import.meta.url));
+		w.once('message', (msg) => {
+			void w.terminate();
+			resolve(msg);
+		});
+		w.once('error', (err) => {
+			void w.terminate();
+			reject(err);
+		});
+		w.postMessage({ type: 'init', map, opts, botColor: true, strength: 5 });
+	});
+
+	assert.equal(res.type, 'move');
+	assert.equal(res.pos, 11);
+});
+
+test('A6: guessing-game は 0〜100 を生成し、30分以内の重複開始をガード＆期限切れ後は再開始できる', async () => {
+	const h = createHarness();
+	try {
+		h.runtime.registerModule(createGuessingGameModule({ rng: () => 0.9999 }));
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: ['guessing-game'] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+
+		// 1. rng=0.9999 -> secret=100
+		await h.sendMention('gg-a6-1', '@ai 数当て');
+		const active1 = h.repos.gameSessions.listByType('guessing', 'active');
+		assert.equal(active1.length, 1);
+		assert.equal(active1[0].data.secret, 100);
+
+		// 2. 30分以内に再要求 -> alreadyStarted & active は1件のまま
+		await h.sendMention('gg-a6-dup', '@ai 数当て');
+		assert.ok(h.apiCalls.some((c) => c.endpoint === 'notes/create' && c.body.replyId === 'gg-a6-dup' && c.body.text.includes('既に始まってます')));
+		assert.equal(h.repos.gameSessions.listByType('guessing', 'active').length, 1);
+
+		// 3. 30分経過後に再要求 -> 旧セッションは ended になり新規セッションが開始される
+		h.clock.advanceMs(30 * 60 * 1000);
+		await h.sendMention('gg-a6-new', '@ai 数当て');
+		const active2 = h.repos.gameSessions.listByType('guessing', 'active');
+		const ended2 = h.repos.gameSessions.listByType('guessing', 'ended');
+		assert.equal(active2.length, 1);
+		assert.notEqual(active2[0].id, active1[0].id);
+		assert.equal(ended2.length, 1);
+		assert.equal(ended2[0].id, active1[0].id);
+	} finally {
+		await h.runtime.stop();
+	}
+});
+
+test('A6: guessing-game は開始返信失敗時にセッションを ended に戻し、再開始できる', async () => {
+	const h = createHarness({
+		onApi: (endpoint) => {
+			if (endpoint === 'notes/create') {
+				return new Response(JSON.stringify({ error: { message: 'boom' } }), { status: 500 });
+			}
+			return undefined;
+		},
+	});
+	try {
+		h.runtime.registerModule(createGuessingGameModule({ rng: () => 0.25 }));
+		h.runtime.start({
+			stages: { SYSTEM_MASTER: [], PRE_TALK_FEATURE: [], NATURAL_TALK: [], POST_TALK_FEATURE: ['guessing-game'] },
+			passiveOnly: [],
+		});
+		await new Promise((r) => setTimeout(r, 15));
+
+		await h.sendMention('gg-fail-1', '@ai 数当て');
+		assert.equal(h.repos.gameSessions.listByType('guessing', 'active').length, 0);
+		assert.equal(h.repos.gameSessions.listByType('guessing', 'ended').length, 1);
 	} finally {
 		await h.runtime.stop();
 	}

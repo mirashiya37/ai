@@ -43,7 +43,8 @@ function formatOpponentName(user: User, host: string, neutralize: (text: string)
 	const rawName = user.name || user.username;
 	const safeName = neutralize(rawName);
 	const suffix = TITLES.some((t) => rawName.endsWith(t)) ? '' : 'さん';
-	return `?[${safeName}](${host}/@${user.username})${suffix}`;
+	const acct = user.host ? `@${user.username}@${user.host}` : `@${user.username}`;
+	return `?[${safeName}](${host}/${acct})${suffix}`;
 }
 
 export function createReversiModule(options: ReversiModuleOptions = {}): AiModule<BuiltinModuleContext> {
@@ -58,8 +59,12 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 			const defaultStrength = policy?.defaultStrength ?? 4;
 
 			const activeCleanups = new Set<() => Promise<void>>();
+			const activeGameIds = new Set<string>();
 
 			const startGameSession = (initialGame: ReversiGamePayload) => {
+				if (activeGameIds.has(initialGame.id)) return;
+				activeGameIds.add(initialGame.id);
+
 				const opponentId = initialGame.user1Id !== ctx.account.id ? initialGame.user1Id : initialGame.user2Id;
 				const friend = ctx.lookupFriend(opponentId);
 				let strength = defaultStrength;
@@ -130,6 +135,7 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 					if (disposed) return;
 					disposed = true;
 					activeCleanups.delete(cleanup);
+					activeGameIds.delete(initialGame.id);
 					offReconnect?.();
 					offReconnect = null;
 
@@ -368,8 +374,10 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 				reversiConn.on('invited', (ev: { user: User }) => {
 					ctx.log('reversi', `Someone invited me: @${ev.user.username}`);
 					void ctx.client
-						.api<ReversiGamePayload>('reversi/match', { userId: ev.user.id })
-						.then((game) => startGameSession(game))
+						.api<ReversiGamePayload | null>('reversi/match', { userId: ev.user.id })
+						.then((game) => {
+							if (game) startGameSession(game);
+						})
 						.catch((err) => ctx.log('reversi', `Failed to accept reversi invite: ${String(err)}`));
 				});
 
@@ -381,7 +389,10 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 					const ev = raw as { event?: string; user?: { id?: string } };
 					if (ev?.event === 'inviteReversi' && ev.user?.id) {
 						void ctx.client
-							.api('games/reversi/match', { userId: ev.user.id })
+							.api<ReversiGamePayload | null>('reversi/match', { userId: ev.user.id })
+							.then((game) => {
+								if (game) startGameSession(game);
+							})
 							.catch((err) => ctx.log('reversi', `Failed pageEvent reversi match: ${String(err)}`));
 					}
 				});
@@ -418,7 +429,10 @@ export function createReversiModule(options: ReversiModuleOptions = {}): AiModul
 					}
 
 					void ctx.client
-						.api('reversi/match', { userId: msg.userId })
+						.api<ReversiGamePayload | null>('reversi/match', { userId: msg.userId })
+						.then((game) => {
+							if (game) startGameSession(game);
+						})
 						.catch((err) => ctx.log('reversi', `Failed reversi/match: ${String(err)}`));
 
 					return true;
