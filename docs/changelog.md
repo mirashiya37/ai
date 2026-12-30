@@ -3,6 +3,21 @@
 このフォークのバージョン(`package.json` の `_v`)ごとの変更。付け方は [versioning.md](versioning.md)。
 機能の詳細は [features.md](features.md)。
 
+## 2026.12.8
+
+不具合修正・安全性強化（`aichat` / `llm-ext`）
+
+- **AI 会話(`aichat`)**:
+  - 添付ファイル取得(`notes/show`)を例外保護し、画像は原寸 URL 優先(取得失敗・合計上限超過時はサムネイルへフォールバックしマジックバイトで MIME 判定)、非画像は原寸 URL のみ、合計 10MB 上限に修正した。
+  - `aichat.nothing` / `aichat.error` 返信後に `handled: true` を返し、後続モジュールとの二重返信を防止した。
+  - 出力のメンション(`@user`)と MFM 関数(`$[... ]`)のみ無害化(3パス変換＋未収束時 fail-closed 置換)し、URL・出典リンク・コードブロック・インラインコード・カスタム絵文字を保護しつつ、最終投稿文を投稿 3000 字 / チャット 2000 字以内に収めるよう切り詰め(切れたコードブロックの閉じ直し含む)を実装した。
+  - `GGG` 大文字除去、Grounding 参考リンクの空行分離と `title` / `webSearchQueries` の無害化、URL プレビューの重複除去・最大 3 件制限を実装した。
+  - チャットでの `aichat` 会話中に `/` 始まり発言をセッション維持のまま通過させ、終了語(「終了」「やめる」「バイバイ」等)で待ち受けを解除して `aichat.ended` を返すようにした。
+  - `v2-base` 単体構成の `DEFAULT_PRO_MODEL` を `gemini-helium` に更新した。
+- **LLM 拡張(`llm-ext`)**:
+  - `normalizeGeminiNoteBody` でネストした MFM ノード内を再帰走査し、正当なカスタム絵文字を保持するように修正した。
+  - `aichatPolicy.postProcessReply` および `generateGeminiNote` の出力実在チェックにも、`geminiCustomEmojiCategories` / `geminiCustomEmojiIgnoredCategories` のカテゴリフィルタを適用するようにした。
+
 ## 2026.12.7
 
 不具合修正（upstream / v1 由来）
